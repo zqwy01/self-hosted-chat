@@ -23,6 +23,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
   const vid = useRef<HTMLVideoElement>(null);
   const [vLoading, setVLoading] = useState(false);
   const [vPlaying, setVPlaying] = useState(false);
+  const [vReady, setVReady] = useState(false);
   const [vErr, setVErr] = useState<string | null>(null);
   useEffect(() => () => ctl.current?.abort(), []);
   useEffect(() => void refreshLimits(), []); // what counts as a big file is the server's choice
@@ -84,29 +85,37 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     }
   };
 
-  // Inline video player (for video files that have a preview/thumb or are playable). Falls back to download card.
+  // Inline video player (for video files). Decrypts to a blob URL on first play.
   if (isVideo) {
     const play = async () => {
       const v = vid.current;
       if (!v || vLoading) return;
-      if (!v.paused) { v.pause(); return; }
+      if (!v.paused) {
+        v.pause();
+        return;
+      }
       setVErr(null);
       if (!v.getAttribute('src')) {
         setVLoading(true);
         try {
-          // For not-too-large videos load into a blob URL (decrypts fully, safe). Big ones also go via blob but may take time.
           const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b)));
           v.src = url;
+          v.load();
+          setVReady(true);
         } catch (e) {
           const code = e instanceof MediaError ? e.code : undefined;
-          if (code === 'expired') { setSt({ s: 'expired', p: 0 }); }
+          if (code === 'expired') setSt({ s: 'expired', p: 0 });
           else setVErr(code || 'error');
-          return;
-        } finally {
           setVLoading(false);
+          return;
         }
+        setVLoading(false);
       }
-      try { await v.play(); } catch { /* user gesture required / codec */ }
+      try {
+        await v.play();
+      } catch {
+        /* autoplay/gesture restrictions */
+      }
     };
     const poster = b.thumb ? `data:image/jpeg;base64,${b.thumb}` : undefined;
     const dur = typeof b.duration === 'number' && b.duration > 0 ? formatDuration(b.duration) : '';
@@ -116,27 +125,36 @@ export function FileBubble({ msg }: { msg: MessageView }) {
           {poster && <img class="vb-poster" src={poster} alt="" />}
           <video
             ref={vid}
-            class={`vb-video${vPlaying ? ' on' : ''}`}
+            class={`vb-video${vReady ? ' on' : ''}`}
             playsInline
-            preload="none"
-            controls={vPlaying}
+            preload="metadata"
+            controls={vReady}
             onPlay={() => setVPlaying(true)}
             onPause={() => setVPlaying(false)}
-            onEnded={() => { setVPlaying(false); if (vid.current) vid.current.currentTime = 0; }}
-            onError={() => vid.current?.getAttribute('src') && setVErr('error')}
+            onEnded={() => setVPlaying(false)}
+            onLoadedData={() => setVReady(true)}
+            onError={() => {
+              if (vid.current?.getAttribute('src')) setVErr('error');
+            }}
           />
-          {!vPlaying && !expired && (
+          {!vReady && !vLoading && !expired && (
             <button type="button" class="vn-btn vb-btn" aria-label={t('vnote.play')} onClick={() => void play()}>
-              {vLoading ? <span class="vn-spin" /> : <IconPlay />}
+              <IconPlay />
             </button>
+          )}
+          {vLoading && (
+            <div class="vb-btn vb-loading" aria-label={t('common.loading')}>
+              <span class="vn-spin" />
+            </div>
           )}
           {expired && <div class="vb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
         </div>
         <div class="vb-meta">
-          <span class="fb-name"><bdi>{name}</bdi></span>
+          <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
-          {(vErr || note) && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : (vErr ? t('msg.unsupported') : note)}</span>}
-          {!canPlay && <span class="fb-note">{t('msg.unsupported')}</span>}
+          {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
+          {!vErr && note && <span class="fb-note">{note}</span>}
+          {!canPlay && !vErr && <span class="fb-note">{t('msg.unsupported')}</span>}
         </div>
         <div class="vb-actions">
           <button type="button" class="btn secondary vb-dl" onClick={() => void tap()} aria-label={t('common.download') || 'Download'}>
