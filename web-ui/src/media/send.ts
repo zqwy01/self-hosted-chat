@@ -83,11 +83,15 @@ export class Sender {
     });
   }
 
-  /** One file, original bytes. */
-  file(chatId: string, file: Blob & { name?: string }, name?: string, extras: Extras = {}): Record {
+  /** One file, original bytes. `meta` may carry video poster/dimensions/duration for inline preview. */
+  file(chatId: string, file: Blob & { name?: string }, name?: string, extras: Extras = {}, meta: { w?: number; h?: number; duration?: number; thumb?: string } = {}): Record {
     const it = this.item(chatId, file, file.type || 'application/octet-stream');
     const fname = sanitizeFileName(name ?? file.name ?? 'file');
-    return this.add(chatId, 'file', [it], { count: 1, name: fname, build: ([d]) => ({ v: 1, t: 'file', ...this.common(d!.item, d!.ctSha256), name: fname, ...extras }) });
+    const m: Partial<Pick<FileBody, 'thumb' | 'w' | 'h' | 'duration'>> = {};
+    if (meta.thumb) m.thumb = meta.thumb;
+    if (meta.w && meta.h) { m.w = Math.round(meta.w); m.h = Math.round(meta.h); }
+    if (typeof meta.duration === 'number' && Number.isFinite(meta.duration) && meta.duration > 0) m.duration = Math.round(meta.duration * 10) / 10;
+    return this.add(chatId, 'file', [it], { count: 1, name: fname, build: ([d]) => ({ v: 1, t: 'file', ...this.common(d!.item, d!.ctSha256), name: fname, ...m, ...extras }) });
   }
 
   voice(chatId: string, rec: { blob: Blob; mime: string; duration: number; waveform: number[] }, extras: Extras = {}): Record {

@@ -52,7 +52,8 @@ async function reupload(body: Media, targets: string[], fwd: FwdInfo): Promise<s
   locked();
   purged([body.mediaId]);
   if (body.t === 'file') {
-    return each((chatId) => sender().file(chatId, blob, body.name, extras));
+    const meta = { w: body.w, h: body.h, duration: body.duration, thumb: body.thumb };
+    return each((chatId) => sender().file(chatId, blob, body.name, extras, meta));
   } else if (body.t === 'vnote') {
     return each((chatId) => sender().vnote(chatId, { blob, mime: body.mime, duration: body.duration, side: body.side, thumb: body.thumb }, extras));
   } else {

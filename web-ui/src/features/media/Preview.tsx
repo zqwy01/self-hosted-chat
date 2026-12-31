@@ -10,6 +10,7 @@ import { IconClose, IconPlus, IconSend } from '../../ui/Icons';
 import { IconAlert, IconFileKind } from './icons';
 import { takeReply } from '../messages/reply';
 import { sender } from './sender';
+import { isVideoFile, probeVideo } from '../../media/video';
 
 export interface PreviewArgs {
   chatId: string;
@@ -28,6 +29,8 @@ interface Item {
   state: 'processing' | 'ready' | 'error' | 'asfile';
   res?: Extract<Processed, { ok: true }>['result'];
   url?: string;
+  vmeta?: { w: number; h: number; duration: number; thumb?: string };
+  vprobing?: boolean;
 }
 
 let uid = 0;
@@ -58,6 +61,18 @@ function Preview({ chatId, files, mode, close }: PreviewArgs & { close: () => vo
       });
     }
   };
+
+  // For video files attached as "file", probe poster/duration (best-effort, before send).
+  useEffect(() => {
+    for (const it of items) {
+      if (it.state !== 'asfile' || it.vprobing || it.vmeta || !isVideoFile(it.file)) continue;
+      patch(it.id, { vprobing: true });
+      void probeVideo(it.file).then((m) => {
+        if (!alive.current) return;
+        patch(it.id, { vprobing: false, vmeta: m });
+      });
+    }
+  }, [items]);
   useEffect(() => {
     if (mode === 'photo') enqueue(items);
     return () => {
@@ -107,7 +122,8 @@ function Preview({ chatId, files, mode, close }: PreviewArgs & { close: () => vo
         queued++;
       }
       for (const i of sendable.filter((x) => x.state === 'asfile')) {
-        s.file(chatId, i.file, sanitizeFileName(i.file.name), queued ? {} : extras);
+        const meta = (i as unknown as { vmeta?: { w: number; h: number; duration: number; thumb?: string } }).vmeta;
+        s.file(chatId, i.file, sanitizeFileName(i.file.name), queued ? {} : extras, meta);
         queued++;
       }
     } catch (e) {

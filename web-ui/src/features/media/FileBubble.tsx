@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MessageView } from '../../engine';
 import type { FileBody } from '../../engine/body';
 import { currentLang, t } from '../../i18n';
-import { fileKind, formatBytes, sanitizeFileName } from '../../media/filename';
+import { fileKind, formatBytes, formatDuration, sanitizeFileName } from '../../media/filename';
 import { MediaError } from '../../media/errors';
+import { mediaCache } from '../../media/cache';
 import { saveBlob } from '../../media/save';
 import { openSaveSink } from '../../media/filesink';
 import { classify, mediaLimits, refreshLimits, ttlHours } from '../../media/limits';
-import { IconAlert, IconCheck, IconDownload, IconFileKind, Ring } from './icons';
-import { fetchMediaBlob, streamMedia } from './net';
+import { IconAlert, IconCheck, IconDownload, IconFileKind, IconPlay, Ring } from './icons';
+import { fetchMediaBlob, limited, streamMedia } from './net';
 import { cs } from '../cards/ui/strings';
 
 type St = { s: 'idle' | 'loading' | 'done' | 'error' | 'expired'; p: number; err?: string };
@@ -19,6 +20,10 @@ export function FileBubble({ msg }: { msg: MessageView }) {
   const b = msg.body as FileBody | null;
   const [st, setSt] = useState<St>({ s: 'idle', p: 0 });
   const ctl = useRef<AbortController | null>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const [vLoading, setVLoading] = useState(false);
+  const [vPlaying, setVPlaying] = useState(false);
+  const [vErr, setVErr] = useState<string | null>(null);
   useEffect(() => () => ctl.current?.abort(), []);
   useEffect(() => void refreshLimits(), []); // what counts as a big file is the server's choice
   if (!b || b.t !== 'file') return <span class="muted-text">{t('msg.unsupported')}</span>;
@@ -28,6 +33,8 @@ export function FileBubble({ msg }: { msg: MessageView }) {
   const big = classify(b.size, lim) !== 'small';
   // a big file is deleted from the server `ttl` after it was uploaded; the message time is close enough to tell (a grace of 10 min)
   const expired = st.s === 'expired' || (big && Date.now() - msg.ts > lim.ttl * 1000 + 600_000);
+  const isVideo = kind === 'video';
+  const canPlay = isVideo && typeof document !== 'undefined' && !!b.mime && document.createElement('video').canPlayType(b.mime) !== '';
 
   const tap = async () => {
     if (st.s === 'loading') {
@@ -76,6 +83,71 @@ export function FileBubble({ msg }: { msg: MessageView }) {
       setSt({ s: 'error', p: 0 });
     }
   };
+
+  // Inline video player (for video files that have a preview/thumb or are playable). Falls back to download card.
+  if (isVideo) {
+    const play = async () => {
+      const v = vid.current;
+      if (!v || vLoading) return;
+      if (!v.paused) { v.pause(); return; }
+      setVErr(null);
+      if (!v.getAttribute('src')) {
+        setVLoading(true);
+        try {
+          // For not-too-large videos load into a blob URL (decrypts fully, safe). Big ones also go via blob but may take time.
+          const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b)));
+          v.src = url;
+        } catch (e) {
+          const code = e instanceof MediaError ? e.code : undefined;
+          if (code === 'expired') { setSt({ s: 'expired', p: 0 }); }
+          else setVErr(code || 'error');
+          return;
+        } finally {
+          setVLoading(false);
+        }
+      }
+      try { await v.play(); } catch { /* user gesture required / codec */ }
+    };
+    const poster = b.thumb ? `data:image/jpeg;base64,${b.thumb}` : undefined;
+    const dur = typeof b.duration === 'number' && b.duration > 0 ? formatDuration(b.duration) : '';
+    return (
+      <div class={`vb${vPlaying ? ' playing' : ''}${expired ? ' st-expired' : ''}`}>
+        <div class="vb-frame" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}>
+          {poster && <img class="vb-poster" src={poster} alt="" />}
+          <video
+            ref={vid}
+            class={`vb-video${vPlaying ? ' on' : ''}`}
+            playsInline
+            preload="none"
+            controls={vPlaying}
+            onPlay={() => setVPlaying(true)}
+            onPause={() => setVPlaying(false)}
+            onEnded={() => { setVPlaying(false); if (vid.current) vid.current.currentTime = 0; }}
+            onError={() => vid.current?.getAttribute('src') && setVErr('error')}
+          />
+          {!vPlaying && !expired && (
+            <button type="button" class="vn-btn vb-btn" aria-label={t('vnote.play')} onClick={() => void play()}>
+              {vLoading ? <span class="vn-spin" /> : <IconPlay />}
+            </button>
+          )}
+          {expired && <div class="vb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
+        </div>
+        <div class="vb-meta">
+          <span class="fb-name"><bdi>{name}</bdi></span>
+          <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
+          {(vErr || note) && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : (vErr ? t('msg.unsupported') : note)}</span>}
+          {!canPlay && <span class="fb-note">{t('msg.unsupported')}</span>}
+        </div>
+        <div class="vb-actions">
+          <button type="button" class="btn secondary vb-dl" onClick={() => void tap()} aria-label={t('common.download') || 'Download'}>
+            {st.s === 'loading' ? <Ring value={st.p} size={20} /> : st.s === 'done' ? <IconCheck /> : <IconDownload />}
+            <span>{st.s === 'loading' ? `${Math.round(st.p * 100)}%` : (t('common.download') || 'Download')}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const main = (
     <button type="button" class={`fb st-${expired ? 'expired' : st.s}`} onClick={() => void tap()} aria-label={`${name}, ${formatBytes(b.size, currentLang())}`}>
       <span class="fb-icon">

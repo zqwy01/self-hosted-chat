@@ -48,6 +48,11 @@ export interface FileBody extends MediaCommon, Extras {
   v: 1;
   t: 'file';
   name: string;
+  /** Optional inline video preview/poster (client-generated). */
+  w?: number;
+  h?: number;
+  duration?: number;
+  thumb?: string;
 }
 export interface VoiceBody extends MediaCommon, Extras {
   v: 1;
@@ -495,7 +500,12 @@ function decodePhoto(o: Record<string, unknown>): PhotoBody | null {
 function decodeFile(o: Record<string, unknown>): FileBody | null {
   const c = decodeCommon(o);
   if (!c || !isStr(o.name) || o.name.length === 0 || o.name.length > 255) return null;
-  return { v: 1, t: 'file', ...c, name: o.name, ...decodeExtras(o) };
+  const out: FileBody = { v: 1, t: 'file', ...c, name: o.name, ...decodeExtras(o) };
+  if (isInt(o.w, 1, 30000)) out.w = o.w;
+  if (isInt(o.h, 1, 30000)) out.h = o.h;
+  if (typeof o.duration === 'number' && Number.isFinite(o.duration) && o.duration >= 0 && o.duration <= 24 * 3600) out.duration = Math.round(o.duration * 10) / 10;
+  if (isStr(o.thumb) && o.thumb.length <= 3000 && /^[A-Za-z0-9+/=_-]*$/.test(o.thumb)) out.thumb = o.thumb;
+  return out;
 }
 
 function decodeVoice(o: Record<string, unknown>): VoiceBody | null {

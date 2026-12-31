@@ -1781,3 +1781,15 @@ html[dir='rtl'] [aria-checked='true'] > .switch::after {
   cursor: pointer;
   text-align: start;
 }
+
+/* Video file bubble (inline preview) */
+.vb { display: flex; flex-direction: column; gap: 8px; max-width: min(360px, 100%); }
+.vb-frame { position: relative; width: min(320px, 100%); min-height: 140px; border-radius: 12px; overflow: hidden; background: #111; }
+.vb-poster, .vb-video { width: 100%; height: 100%; display: block; object-fit: contain; background: #111; }
+.vb-video { position: absolute; inset: 0; opacity: 0; }
+.vb-video.on { position: relative; opacity: 1; }
+.vb-btn { position: absolute; inset: 0; margin: auto; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; }
+.vb-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: #fff; background: rgba(0,0,0,.45); font-size: 13px; }
+.vb-meta { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.vb-actions { display: flex; }
+.vb-dl { display: inline-flex; align-items: center; gap: 8px; }
