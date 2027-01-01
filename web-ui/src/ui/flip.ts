@@ -17,6 +17,8 @@ export function createFlip(opts: FlipOpts = {}) {
   const dur = opts.durationMs ?? 220;
   const top = opts.top ?? ((el: HTMLElement) => el.offsetTop);
   let before = new Map<string, number>();
+  /** Cancel any in-flight glide on a row before starting a new one: an older timer / transitionend must never abort the newer animation mid-flight. */
+  const cleanup = new Map<HTMLElement, () => void>();
   return {
     /** Remember current positions. */
     snapshot(items: FlipItem[]): void {
@@ -37,20 +39,25 @@ export function createFlip(opts: FlipOpts = {}) {
       before = new Map(items.map((it) => [it.id, top(it.el)]));
       if (!moved.length || reduced) return [];
       for (const m of moved) {
+        cleanup.get(m.el)?.();
         m.el.style.transition = 'none';
         m.el.style.transform = `translateY(${m.dy}px)`;
         m.el.style.willChange = 'transform';
       }
       void moved[0]!.el.offsetHeight; // single reflow
       for (const m of moved) {
-        m.el.style.transition = `transform ${dur}ms cubic-bezier(.2,.8,.2,1)`;
-        m.el.style.transform = '';
         const done = () => {
+          m.el.removeEventListener('transitionend', done);
+          clearTimeout(timer);
           m.el.style.transition = '';
           m.el.style.willChange = '';
+          cleanup.delete(m.el);
         };
+        const timer = setTimeout(done, dur + 80);
+        cleanup.set(m.el, done);
         m.el.addEventListener('transitionend', done, { once: true });
-        setTimeout(done, dur + 80);
+        m.el.style.transition = `transform ${dur}ms cubic-bezier(.2,.8,.2,1)`;
+        m.el.style.transform = '';
       }
       return moved.map((m) => m.id);
     },

@@ -116,7 +116,13 @@ export function swPlugin(): Plugin {
       const src = html && html.type === 'asset' ? String(html.source) : '';
       const chunks: Record<string, ChunkLike> = {};
       for (const [k, v] of Object.entries(bundle)) if (v.type === 'chunk') chunks[k] = { type: 'chunk', fileName: v.fileName, imports: v.imports, dynamicImports: v.dynamicImports, moduleIds: v.moduleIds };
-      const extra = STATIC_PRECACHE.filter((p) => existsSync(join(cfg.publicDir, p)));
+      // built-in stickers and GIFs: precached with the shell so sending them works offline too
+      const assetsOf = (dirName: string, ext: string): string[] => {
+        const dir = join(cfg.publicDir, dirName);
+        return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(ext)).sort().map((f) => `/${dirName}/${f}`) : [];
+      };
+      const art = [...assetsOf('stickers', '.png'), ...assetsOf('gifs', '.gif')];
+      const extra = [...STATIC_PRECACHE, ...art].filter((p) => existsSync(join(cfg.publicDir, p)));
       if (!src) throw new Error('chat-sw: index.html missing from the bundle');
       const lazy = Object.keys(bundle).filter((k) => k.startsWith('assets/') && PRECACHE_LAZY.test(k));
       list = collectPrecache(src, chunks, extra, lazy, mermaidChunks(src, chunks));

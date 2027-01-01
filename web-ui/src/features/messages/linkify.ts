@@ -1,4 +1,6 @@
-export type Seg = string | { href: string; text: string };
+import { TAG_PREFIX, tokenize } from '../../search/tokenizer';
+
+export type Seg = string | { href: string; text: string } | { tag: string; text: string };
 
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
 function isHttpUrl(href: string): boolean {
@@ -12,7 +14,23 @@ function isHttpUrl(href: string): boolean {
 const MAX_LINK = 2048;
 const count = (s: string, ch: string): number => s.split(ch).length - 1;
 
-/** Splits text into plain strings and http(s) links. Output is rendered as text nodes / <a>, never as HTML. */
+/** Splits a non-URL chunk into plain strings and `#tag`s (folded `tag` for the index query, raw `text` for display). */
+function tags(chunk: string): Seg[] {
+  const toks = tokenize(chunk, 4000).filter((t) => t.term.startsWith(TAG_PREFIX));
+  if (!toks.length) return [chunk];
+  const out: Seg[] = [];
+  let last = 0;
+  for (const t of toks) {
+    if (t.start < last) continue;
+    if (t.start > last) out.push(chunk.slice(last, t.start));
+    out.push({ tag: t.term.slice(TAG_PREFIX.length), text: chunk.slice(t.start, t.end) });
+    last = t.end;
+  }
+  if (last < chunk.length) out.push(chunk.slice(last));
+  return out;
+}
+
+/** Splits text into plain strings, http(s) links and `#tag`s. Output is rendered as text nodes / <a> / <button>, never as HTML. */
 export function linkify(text: string): Seg[] {
   const out: Seg[] = [];
   let last = 0;
@@ -35,10 +53,10 @@ export function linkify(text: string): Seg[] {
     raw = raw.slice(0, end);
     const href = /^www\./i.test(raw) ? `https://${raw}` : raw;
     if (!isHttpUrl(href)) continue;
-    if (at > last) out.push(text.slice(last, at));
+    if (at > last) out.push(...tags(text.slice(last, at)));
     out.push({ href, text: raw });
     last = at + raw.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...tags(text.slice(last)));
   return out;
 }

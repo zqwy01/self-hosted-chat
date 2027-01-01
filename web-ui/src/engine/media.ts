@@ -5,9 +5,9 @@
  */
 import { EngineError } from './errors';
 import type { Engine } from './engine';
-import { decodeBody, encodeBody, MAX_ALBUM, MAX_BODY_BYTES, type FileBody, type PhotoBody, type VoiceBody } from './body';
+import { decodeBody, encodeBody, MAX_ALBUM, MAX_BODY_BYTES, type FileBody, type GifBody, type PhotoBody, type StickerBody, type VoiceBody } from './body';
 
-export type MediaBody = PhotoBody | FileBody | VoiceBody;
+export type MediaBody = PhotoBody | FileBody | VoiceBody | StickerBody | GifBody;
 
 /** Queues a photo / file / voice message. Resolves with its clientMsgId once persisted in the outbox. */
 export function sendMedia(engine: Engine, chatId: string, body: MediaBody): Promise<string> {

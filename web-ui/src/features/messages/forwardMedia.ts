@@ -7,12 +7,12 @@
  * normal sender (resumable, quota and size limits enforced by the server and the upload job).
  */
 import { lockGeneration } from '../../app/lockCleanup';
-import type { FileBody, FwdInfo, PhotoBody, PhotoItem, VnoteBody, VoiceBody } from '../../engine/body';
+import type { FileBody, FwdInfo, GifBody, PhotoBody, PhotoItem, StickerBody, VnoteBody, VoiceBody } from '../../engine/body';
 import { mediaCache } from '../../media/cache';
 import { addMediaRef, fetchMediaBlob, limited } from '../media/net';
 import { sender } from '../media/sender';
 
-type Media = PhotoBody | FileBody | VoiceBody | VnoteBody;
+type Media = PhotoBody | FileBody | VoiceBody | StickerBody | GifBody | VnoteBody;
 
 /** The fallback: one upload per target chat (see the file comment). Throws before anything was queued (download failed, app locked, message deleted). */
 async function reupload(body: Media, targets: string[], fwd: FwdInfo): Promise<string[]> {
@@ -56,6 +56,10 @@ async function reupload(body: Media, targets: string[], fwd: FwdInfo): Promise<s
     return each((chatId) => sender().file(chatId, blob, body.name, extras, meta));
   } else if (body.t === 'vnote') {
     return each((chatId) => sender().vnote(chatId, { blob, mime: body.mime, duration: body.duration, side: body.side, thumb: body.thumb }, extras));
+  } else if (body.t === 'sticker') {
+    return each((chatId) => sender().sticker(chatId, blob, { w: body.w, h: body.h, id: body.id, name: body.name }, extras));
+  } else if (body.t === 'gif') {
+    return each((chatId) => sender().gif(chatId, blob, { w: body.w, h: body.h, id: body.id, name: body.name }, extras));
   } else {
     return each((chatId) => sender().voice(chatId, { blob, mime: body.mime, duration: body.duration, waveform: body.waveform }, extras));
   }

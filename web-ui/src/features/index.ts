@@ -5,6 +5,8 @@ import './media';
 import './transfer';
 import './notifications';
 import './wallpaper';
+import './stickers';
+import './gifs';
 import './pins';
 import './cards';
 import './cards/ui/entry';

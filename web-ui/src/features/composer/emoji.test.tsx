@@ -11,6 +11,13 @@ import { RU } from './emoji/ru';
 import { UK } from './emoji/uk';
 import { EmojiPicker } from './emoji/Picker';
 
+import { sendSticker } from '../stickers/send';
+import { sendGif } from '../gifs/send';
+import { replies } from '../messages/reply';
+
+vi.mock('../stickers/send', () => ({ sendSticker: vi.fn().mockResolvedValue(true) }));
+vi.mock('../gifs/send', () => ({ sendGif: vi.fn().mockResolvedValue(true) }));
+
 const keysOf = (table: string) => table.split('\n').filter((l) => l.includes(' ')).map((l) => norm(l.slice(0, l.indexOf(' '))));
 
 describe('emoji dataset', () => {
@@ -221,5 +228,78 @@ describe('emoji in the Composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Emoji' }), { detail: 0 });
     await screen.findByRole('dialog', { name: 'Emoji' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('searchbox')));
+  });
+});
+
+describe('unified emoji / sticker / GIF picker', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    replies.value = {};
+    setDict(en, 'en');
+    vi.clearAllMocks();
+    setEngineForTests({ sendText: vi.fn().mockResolvedValue('id'), setDraft: vi.fn().mockResolvedValue(undefined) } as unknown as Engine);
+  });
+  afterEach(() => {
+    replies.value = {};
+    vi.unstubAllGlobals();
+  });
+
+  it('has one smiley toggle (no separate sticker button) with tabs for emoji, stickers and GIFs', async () => {
+    render(<Composer chatId="c" initialDraft="" onSent={() => undefined} />);
+    expect(screen.getAllByRole('button').filter((b) => b.getAttribute('aria-haspopup') === 'dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }), { detail: 1 });
+    await screen.findByRole('dialog', { name: 'Emoji' });
+    expect(screen.getByRole('tablist')).toBeTruthy();
+    expect(screen.getAllByRole('tab').map((b) => b.getAttribute('aria-label'))).toEqual(['Emoji', 'Stickers', 'GIFs']);
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Stickers' }));
+    expect(await screen.findByRole('dialog', { name: 'Stickers' })).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getAllByRole('button', { name: '😊' }).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'GIFs' }));
+    expect(await screen.findByRole('dialog', { name: 'GIFs' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /hello/ }).length).toBeGreaterThan(0);
+  });
+
+  it('switches mode tabs with arrow keys', async () => {
+    render(<EmojiPicker onPick={vi.fn()} onClose={vi.fn()} toggle={null} autoFocus={false} chatId="c" />);
+    const tab = screen.getByRole('tab', { name: 'Emoji' });
+    tab.focus();
+    fireEvent.keyDown(tab, { key: 'ArrowRight' });
+    expect(await screen.findByRole('dialog', { name: 'Stickers' })).toBeTruthy();
+    const stickersTab = screen.getByRole('tab', { name: 'Stickers' });
+    await waitFor(() => expect(document.activeElement).toBe(stickersTab));
+    fireEvent.keyDown(stickersTab, { key: 'ArrowRight' });
+    expect(await screen.findByRole('dialog', { name: 'GIFs' })).toBeTruthy();
+  });
+
+  it('sends a built-in sticker and a GIF through the encrypted senders and closes', async () => {
+    render(<Composer chatId="chat-1" initialDraft="" onSent={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }), { detail: 1 });
+    await screen.findByRole('dialog', { name: 'Emoji' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Stickers' }));
+    fireEvent.click(await screen.findByRole('button', { name: '😊' }));
+    await waitFor(() => expect(sendSticker).toHaveBeenCalledWith('chat-1', expect.objectContaining({ id: 'smile', source: 'builtin' }), {}));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }), { detail: 1 });
+    fireEvent.click(await screen.findByRole('tab', { name: 'GIFs' }));
+    fireEvent.click(await screen.findByRole('button', { name: /hello/ }));
+    await waitFor(() => expect(sendGif).toHaveBeenCalledWith('chat-1', expect.objectContaining({ id: 'hello' }), {}));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('attaches the pending reply to a GIF and restores it when sending fails', async () => {
+    const ref = { id: 'orig', from: 'u1', seq: 7 };
+    replies.value = { 'chat-1': { chatId: 'chat-1', ref, name: 'Ann', snippet: 'hi' } };
+    vi.mocked(sendGif).mockResolvedValueOnce(false);
+    render(<Composer chatId="chat-1" initialDraft="" onSent={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }), { detail: 1 });
+    fireEvent.click(await screen.findByRole('tab', { name: 'GIFs' }));
+    fireEvent.click(await screen.findByRole('button', { name: /hello/ }));
+    await waitFor(() => expect(sendGif).toHaveBeenCalledWith('chat-1', expect.objectContaining({ id: 'hello' }), { reply: ref }));
+    await waitFor(() => expect(replies.value['chat-1']?.ref).toEqual(ref));
   });
 });

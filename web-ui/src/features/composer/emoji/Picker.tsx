@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { t } from '../../../i18n';
+import { GifPanel } from '../../gifs/Panel';
+import type { GifItem } from '../../gifs/builtin';
+import { StickerPanel } from '../../stickers/Panel';
+import type { StickerItem } from '../../stickers/builtin';
+import { takeReply } from '../../messages/reply';
 import { lang } from '../../../i18n';
 import { GROUPS, type GroupId, type Item, addKeywords, loadRecent, pushRecent, search } from './data';
 import { es } from './strings';
 import './emoji.css';
+import '../../stickers/stickers.css';
+import '../../gifs/gifs.css';
+
+type Mode = 'emoji' | 'stickers' | 'gifs';
 
 export interface PickerProps {
   /** Insert at the caret. The picker stays open (several emoji in a row). */
@@ -13,9 +23,16 @@ export interface PickerProps {
   toggle: HTMLElement | null;
   /** The popover was opened with the keyboard: move focus into it. */
   autoFocus: boolean;
+  /** Chat for sending stickers / GIFs with a pending reply. */
+  chatId?: string;
 }
 
 const TAB_ICONS: Record<GroupId | 'recent', string> = { recent: '🕘', smileys: '😀', people: '👋', animals: '🐻', food: '🍔', activities: '⚽', travel: '🚗', objects: '💡', symbols: '❤️', flags: '🏁' };
+const MODES: readonly { id: Mode; icon: string; label: () => string }[] = [
+  { id: 'emoji', icon: '😀', label: () => es('list') },
+  { id: 'stickers', icon: '🖼️', label: () => t('sticker.title') },
+  { id: 'gifs', icon: '🎞️', label: () => t('gif.title') },
+];
 
 /** Emoji of the table for each language the user may type; loaded on the first search (separate small chunks). */
 let kwLoaded: Promise<void> | null = null;
@@ -35,10 +52,11 @@ function Cell({ it, onPick }: { it: Item; onPick: (e: string) => void }) {
   );
 }
 
-export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps) {
+export function EmojiPicker({ onPick, onClose, toggle, autoFocus, chatId = '' }: PickerProps) {
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<Mode>('emoji');
   const [query, setQuery] = useState('');
   const [ready, setReady] = useState(0); // bumps when keyword tables arrived
   const [shown, setShown] = useState(2); // sections rendered so far: the first paint is only "recent" + one group
@@ -62,8 +80,9 @@ export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps)
     if (query.trim()) void loadKeywords().then(() => setReady((n) => n + 1));
   }, [query.trim() !== '']);
 
-  // roving tabindex: exactly one cell is a tab stop
+  // roving tabindex: exactly one cell is a tab stop (emoji mode only)
   useEffect(() => {
+    if (mode !== 'emoji') return;
     const first = scroller.current?.querySelector<HTMLElement>('.emoji-cell');
     if (first && !scroller.current?.querySelector('.emoji-cell[tabindex="0"]')) first.tabIndex = 0;
   });
@@ -112,13 +131,24 @@ export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps)
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (query) {
+      if (mode === 'emoji' && query) {
         setQuery('');
         input.current?.focus();
       } else onClose(root.current?.contains(document.activeElement) ?? false);
       return;
     }
-    const t = e.target as HTMLElement;
+    const target = e.target as HTMLElement;
+    if (target.classList.contains('picker-mode') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      const i = MODES.findIndex((m) => m.id === mode);
+      const next = MODES[(i + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length]!;
+      setMode(next.id);
+      setQuery('');
+      requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`.picker-mode[data-mode="${next.id}"]`)?.focus());
+      return;
+    }
+    if (mode !== 'emoji') return;
+    const t = target;
     if (t === input.current) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -144,6 +174,16 @@ export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps)
     onPick(e);
   };
 
+  /** Send an encrypted sticker or GIF (with the pending reply, if any) and close the popover. */
+  const sendArt = async (kind: 'sticker' | 'gif', item: StickerItem | GifItem) => {
+    const { extras, restore } = takeReply(chatId);
+    const ok = await (kind === 'sticker'
+      ? import('../../stickers/send').then((m) => m.sendSticker(chatId, item as StickerItem, extras))
+      : import('../../gifs/send').then((m) => m.sendGif(chatId, item as GifItem, extras)));
+    if (!ok) restore();
+    onClose(root.current?.contains(document.activeElement) ?? false);
+  };
+
   const jump = (id: string) => {
     const idx = sections.findIndex((s) => s.id === id);
     if (idx >= shown) setShown(idx + 1);
@@ -156,7 +196,7 @@ export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps)
       ref={root}
       class="emoji-pop"
       role="dialog"
-      aria-label={es('list')}
+      aria-label={mode === 'emoji' ? es('list') : mode === 'stickers' ? t('sticker.title') : t('gif.title')}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       // the message field keeps focus (and the phone's keyboard stays up); only the search box may take it
@@ -167,56 +207,82 @@ export function EmojiPicker({ onPick, onClose, toggle, autoFocus }: PickerProps)
         if ((e.target as HTMLElement).tagName !== 'INPUT') e.preventDefault();
       }}
     >
-      <div class="emoji-top">
-        <input
-          ref={input}
-          class="emoji-search"
-          type="search"
-          autocomplete="off"
-          enterkeyhint="search"
-          placeholder={es('search')}
-          aria-label={es('search')}
-          value={query}
-          onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
-        />
-        <div class="emoji-tabs">
-          {sections.map((s) => (
-            <button key={s.id} type="button" class="emoji-tab" aria-label={es(s.id)} title={es(s.id)} tabIndex={-1} onClick={() => jump(s.id)}>
-              {TAB_ICONS[s.id]}
-            </button>
-          ))}
-        </div>
+      <div class="picker-modes" role="tablist" aria-label={es('list')}>
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            data-mode={m.id}
+            class={`picker-mode${mode === m.id ? ' on' : ''}`}
+            aria-selected={mode === m.id}
+            aria-label={m.label()}
+            title={m.label()}
+            onClick={() => {
+              setMode(m.id);
+              setQuery('');
+            }}
+          >
+            {m.icon}
+          </button>
+        ))}
       </div>
-      <div class="emoji-scroll" ref={scroller} role="listbox" aria-label={results ? es('results') : es('list')}>
-        {results ? (
-          results.length ? (
-            <div class="emoji-grid">
-              {results.map((it) => (
-                <Cell key={it.e} it={it} onPick={pick} />
+      {mode === 'emoji' && (
+        <>
+          <div class="emoji-top">
+            <input
+              ref={input}
+              class="emoji-search"
+              type="search"
+              autocomplete="off"
+              enterkeyhint="search"
+              placeholder={es('search')}
+              aria-label={es('search')}
+              value={query}
+              onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
+            />
+            <div class="emoji-tabs">
+              {sections.map((s) => (
+                <button key={s.id} type="button" class="emoji-tab" aria-label={es(s.id)} title={es(s.id)} tabIndex={-1} onClick={() => jump(s.id)}>
+                  {TAB_ICONS[s.id]}
+                </button>
               ))}
             </div>
-          ) : (
-            <p class="emoji-none" role="status">
-              {es('none')}
-            </p>
-          )
-        ) : (
-          sections.map((s, i) => (
-            <section key={s.id} class="emoji-sec" data-sec={s.id} role="group" aria-label={es(s.id)} style={{ '--rows': Math.ceil(s.items.length / 8) }}>
-              <h3 class="emoji-h" aria-hidden="true">
-                {es(s.id)}
-              </h3>
-              {i < shown && (
+          </div>
+          <div class="emoji-scroll" ref={scroller} role="listbox" aria-label={results ? es('results') : es('list')}>
+            {results ? (
+              results.length ? (
                 <div class="emoji-grid">
-                  {s.items.map((it) => (
+                  {results.map((it) => (
                     <Cell key={it.e} it={it} onPick={pick} />
                   ))}
                 </div>
-              )}
-            </section>
-          ))
-        )}
-      </div>
+              ) : (
+                <p class="emoji-none" role="status">
+                  {es('none')}
+                </p>
+              )
+            ) : (
+              sections.map((s, i) => (
+                <section key={s.id} class="emoji-sec" data-sec={s.id} role="group" aria-label={es(s.id)} style={{ '--rows': Math.ceil(s.items.length / 8) }}>
+                  <h3 class="emoji-h" aria-hidden="true">
+                    {es(s.id)}
+                  </h3>
+                  {i < shown && (
+                    <div class="emoji-grid">
+                      {s.items.map((it) => (
+                        <Cell key={it.e} it={it} onPick={pick} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ))
+            )}
+          </div>
+        </>
+      )}
+      {mode === 'stickers' && <StickerPanel onPick={(it) => void sendArt('sticker', it)} />}
+      {mode === 'gifs' && <GifPanel onPick={(it) => void sendArt('gif', it)} />}
     </div>
   );
 }

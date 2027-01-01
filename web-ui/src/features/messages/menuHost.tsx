@@ -9,11 +9,12 @@ import { type MessageView, PINNABLE, REACTIONS, mediaIdsOf } from '../../engine'
 import { t } from '../../i18n';
 import { Dialog, DialogAction } from '../../ui/Dialog';
 import { ds } from '../../ui/dialogStrings';
-import { IconCopy, IconEyeOff, IconForward, IconPin, IconReply, IconSelect, IconTrash, IconUnpin } from '../../ui/Icons';
+import { IconCopy, IconDownload, IconEyeOff, IconForward, IconPin, IconReply, IconSelect, IconTrash, IconUnpin } from '../../ui/Icons';
 import { MenuScrim } from '../../ui/MenuScrim';
 import { usePresence } from '../../ui/motion';
 import { openOverlay } from '../../ui/overlays';
 import { queueBlobDeletes } from '../media/blobDelete';
+import { canSaveSticker, saveSticker } from '../stickers/save';
 import '../pins/pins.css';
 import './menu.css';
 import { ps } from '../pins/strings';
@@ -195,10 +196,11 @@ export function MessageMenuHost() {
   const shown = m ?? last.current;
   if (!pres.mounted || !shown) return null;
   const pinnable = canPin(shown.msg);
+  const savable = canSaveSticker(shown.msg);
   const text = textOf(shown.msg);
   const reply = canReplyIn(shown.msg.chatId);
   const fwd = forwardable(shown.msg);
-  const count = (reply ? 1 : 0) + (text !== null ? 1 : 0) + (fwd ? 1 : 0) + (pinnable ? 1 : 0) + 2;
+  const count = (reply ? 1 : 0) + (text !== null ? 1 : 0) + (savable ? 1 : 0) + (fwd ? 1 : 0) + (pinnable ? 1 : 0) + 2;
   const h = count * ITEM_H + 12 + TOP_ROW_H + SEP_H;
   const vw = innerWidth;
   const vh = Math.min(innerHeight, vv()?.height ?? innerHeight); // with the keyboard open the menu stays above it
@@ -306,6 +308,22 @@ export function MessageMenuHost() {
             >
               <IconCopy />
               {ms('copy')}
+            </button>
+          )}
+          {savable && (
+            <button
+              type="button"
+              role="menuitem"
+              class="msg-menu-item plain"
+              onClick={() => {
+                closeMenu(false);
+                void saveSticker(shown.msg)
+                  .then((ok) => toast(t(ok ? 'sticker.saved' : 'sticker.saveFailed')))
+                  .catch(() => toast(t('sticker.saveFailed')));
+              }}
+            >
+              <IconDownload />
+              {t('sticker.save')}
             </button>
           )}
           {fwd && (

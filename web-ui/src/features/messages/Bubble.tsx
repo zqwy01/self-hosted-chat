@@ -15,6 +15,8 @@ import { closePicker, closePickerSoon, myEmoji, openPicker, picker, react, react
 import { isPicked, isSelecting } from './selection';
 import { ms } from './strings';
 import { linkify } from './linkify';
+import { openTagSearch } from '../search/state';
+import { ts } from '../search/strings';
 
 export interface BubbleProps {
   msg: MessageView;
@@ -26,17 +28,31 @@ export interface BubbleProps {
   locale: string;
 }
 
-function Text({ text }: { text: string }) {
+function Text({ text, chatId }: { text: string; chatId: string }) {
   const segs = linkify(text);
   return (
     <>
       {segs.map((s, i) =>
         typeof s === 'string' ? (
           s
-        ) : (
+        ) : 'href' in s ? (
           <a key={i} href={s.href} target="_blank" rel="noopener noreferrer">
             <bdi>{s.text}</bdi>
           </a>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            class="msg-tag"
+            data-tag={s.tag}
+            aria-label={ts('tagOpen', { tag: s.text })}
+            onClick={(e) => {
+              e.stopPropagation();
+              openTagSearch(chatId, s.tag);
+            }}
+          >
+            <bdi>{s.text}</bdi>
+          </button>
         ),
       )}
     </>
@@ -57,12 +73,12 @@ export function isLongText(text: string): boolean {
  * The clamp is CSS only (max height + overflow hidden): the whole text stays in the DOM, so selection, copy and find-in-page see all of it.
  * The list's ResizeObserver re-pins / re-anchors when the toggle changes the row height.
  */
-function LongText({ text }: { text: string }) {
+function LongText({ text, chatId }: { text: string; chatId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <span class={open ? 'clampable' : 'clampable clamped'} data-collapsed={open ? undefined : ''}>
-        <Text text={text} />
+        <Text text={text} chatId={chatId} />
       </span>
       <button
         type="button"
@@ -83,7 +99,7 @@ function LongText({ text }: { text: string }) {
 export function TextContent({ msg }: { msg: MessageView }) {
   const b = msg.body as { text?: string } | null;
   if (typeof b?.text !== 'string') return <span class="muted-text">{t('msg.unsupported')}</span>;
-  return isLongText(b.text) ? <LongText text={b.text} /> : <Text text={b.text} />;
+  return isLongText(b.text) ? <LongText text={b.text} chatId={msg.chatId} /> : <Text text={b.text} chatId={msg.chatId} />;
 }
 export function CallContent() {
   return <span class="muted-text">{t('msg.call')}</span>;
@@ -121,7 +137,7 @@ function BubbleView({ msg, first, last, fresh, sender }: BubbleProps) {
   const rxOn = picker.value?.msg.clientMsgId === msg.clientMsgId;
   const failed = !!msg.outgoing && (msg.status === 'failed' || !!msg.failure);
   const status = failed ? 'failed' : msg.outgoing ? (msg.status ?? 'sent') : null;
-  const cls = `msg ${msg.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${last ? ' last' : ''}${fresh ? ' fresh' : ''}${failed ? ' failed' : ''}${open ? ' selected' : ''}${selecting && act && isPicked(msg.clientMsgId) ? ' picked' : ''}${rxOn ? ' rx-on' : ''}`;
+  const cls = `msg ${msg.outgoing ? 'out' : 'in'}${msg.kind === 'sticker' ? ' sticker' : ''}${msg.kind === 'gif' ? ' gif' : ''}${first ? ' first' : ''}${last ? ' last' : ''}${fresh ? ' fresh' : ''}${failed ? ' failed' : ''}${open ? ' selected' : ''}${selecting && act && isPicked(msg.clientMsgId) ? ' picked' : ''}${rxOn ? ' rx-on' : ''}`;
   const ex = msg.state === 'ok' ? extrasOf(msg) : {};
   const heart = act && !selecting && !failed;
   return (

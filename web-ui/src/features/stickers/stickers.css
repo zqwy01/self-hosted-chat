@@ -1,0 +1,180 @@
+/* ---- sticker tab (lazy chunk) + frameless sticker bubbles ---- */
+.stk-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-block-end: 1px solid var(--line);
+}
+.stk-tab {
+  flex: none;
+  max-inline-size: 120px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stk-tab.on {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+.stk-add {
+  inline-size: 32px;
+  padding: 6px;
+  font-size: 18px;
+  line-height: 1;
+}
+.stk-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: 10px;
+  overscroll-behavior: contain;
+}
+.stk-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.stk-cell {
+  inline-size: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--dur-fast);
+}
+.stk-cell:hover,
+.stk-cell:focus-visible {
+  background: var(--hover);
+}
+.stk-cell img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.stk-wrap {
+  position: relative;
+}
+.stk-del {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+.stk-wrap:hover .stk-del,
+.stk-del:focus-visible {
+  opacity: 1;
+}
+.stk-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block-end: 10px;
+}
+.stk-tool {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.stk-tool:disabled {
+  opacity: 0.5;
+}
+.stk-count {
+  margin-inline-start: auto;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.stk-empty,
+.stk-foot {
+  margin: 16px 0;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.stk-foot {
+  flex: none;
+  margin: 0;
+  padding: 6px;
+  border-block-start: 1px solid var(--line);
+}
+
+/* Frameless sticker in the chat: no bubble fill, no tail, time/ticks sit in a subtle badge over the corner. */
+.msg.sticker .bubble {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  max-inline-size: min(60%, 260px);
+}
+.msg.sticker .bubble::after {
+  display: none;
+}
+.msg.sticker .meta {
+  float: none;
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-end: 4px;
+  margin: 0;
+  padding: 2px 5px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.4);
+  color: #fff;
+  font-size: 11px;
+}
+.stk {
+  position: relative;
+  inline-size: min(156px, 44vw);
+  max-inline-size: 100%;
+  display: grid;
+  place-items: center;
+}
+.stk img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  display: block;
+}
+.stk-err {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 40px;
+  block-size: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}

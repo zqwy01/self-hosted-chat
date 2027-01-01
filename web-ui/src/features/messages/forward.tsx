@@ -48,7 +48,7 @@ export async function forwardName(msg: MessageView): Promise<string> {
 /** Sends copies into every target. Never throws; resolves with the chats that failed (the others are queued: retry only the failed ones). */
 export async function forwardMessage(msg: MessageView, targets: string[]): Promise<string[]> {
   const body = msg.body;
-  if (!body || (body.t !== 'text' && body.t !== 'photo' && body.t !== 'file' && body.t !== 'voice' && body.t !== 'vnote' && body.t !== 'todo' && body.t !== 'article')) return targets;
+  if (!body || (body.t !== 'text' && body.t !== 'photo' && body.t !== 'file' && body.t !== 'voice' && body.t !== 'sticker' && body.t !== 'gif' && body.t !== 'vnote' && body.t !== 'todo' && body.t !== 'article')) return targets;
   if (!forwardFits(msg)) return targets;
   const fwd = { name: await forwardName(msg) };
   if (body.t === 'todo' || body.t === 'article') {

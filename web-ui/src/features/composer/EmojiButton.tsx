@@ -16,7 +16,7 @@ const IconSmile = () => (
  * Smiley button + popover. The picker (component, dataset, keyword tables) is a lazy chunk fetched on the first open. Pointer presses on the
  * button never take focus from the message field (the phone keyboard stays up); a keyboard activation moves focus into the picker.
  */
-export function EmojiButton({ field, onInsert }: { field: RefObject<HTMLTextAreaElement | null>; onInsert: (emoji: string) => void }) {
+export function EmojiButton({ field, onInsert, chatId }: { field: RefObject<HTMLTextAreaElement | null>; onInsert: (emoji: string) => void; chatId: string }) {
   const [open, setOpen] = useState(false);
   const [viaKeys, setViaKeys] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
@@ -57,6 +57,7 @@ export function EmojiButton({ field, onInsert }: { field: RefObject<HTMLTextArea
           pick={(m) => m.EmojiPicker}
           toggle={btn.current}
           autoFocus={viaKeys}
+          chatId={chatId}
           onPick={onInsert}
           onClose={(refocus: boolean) => {
             setOpen(false);

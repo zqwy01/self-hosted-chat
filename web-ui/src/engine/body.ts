@@ -61,6 +61,30 @@ export interface VoiceBody extends MediaCommon, Extras {
   waveform: number[];
 }
 
+/** An image sticker (built-in or the user's own file): sent as a regular encrypted attachment, drawn without a bubble frame. */
+export interface StickerBody extends MediaCommon, Extras {
+  v: 1;
+  t: 'sticker';
+  w: number;
+  h: number;
+  /** Built-in sticker id (display hint only: the image bytes always travel end-to-end encrypted). */
+  id?: string;
+  /** Short label / file name. */
+  name?: string;
+}
+
+/** An animated GIF (built-in or the user's own file): sent as a regular encrypted attachment, played inline. */
+export interface GifBody extends MediaCommon, Extras {
+  v: 1;
+  t: 'gif';
+  w: number;
+  h: number;
+  /** Built-in GIF id (display hint only). */
+  id?: string;
+  /** Short label / file name. */
+  name?: string;
+}
+
 export interface TextBody extends Extras {
   v: 1;
   t: 'text';
@@ -290,29 +314,29 @@ export interface VnoteBody extends MediaCommon, Extras {
   side: number;
 }
 
-export type MessageBody = TextBody | MetaBody | ProfileBody | MemberAddBody | CallBody | XferBody | PhotoBody | FileBody | VoiceBody | DeleteBody | ReactionBody | WallpaperBody | PinBody | GroupPhotoBody | TodoBody | TodoOpBody | PollBody | VoteBody | ArticleBody | ArticleOpBody | VnoteBody | UnknownBody;
+export type MessageBody = TextBody | MetaBody | ProfileBody | MemberAddBody | CallBody | XferBody | PhotoBody | FileBody | VoiceBody | StickerBody | GifBody | DeleteBody | ReactionBody | WallpaperBody | PinBody | GroupPhotoBody | TodoBody | TodoOpBody | PollBody | VoteBody | ArticleBody | ArticleOpBody | VnoteBody | UnknownBody;
 export type MessageKind = MessageBody['t'];
 
 /** Kinds that count for unread badges and last-message previews. A shared background change counts too (2026-12-10): it reads like a new message in the chat list. */
-export const PREVIEWABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'call', 'wallpaper', 'gphoto', 'xfer', 'todo', 'poll', 'article', 'vnote']);
+export const PREVIEWABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'sticker', 'gif', 'call', 'wallpaper', 'gphoto', 'xfer', 'todo', 'poll', 'article', 'vnote']);
 
 /** The four visible card kinds of ADR-015 (weight 1). Their event rows (`todo_op`, `vote`, `article_op`) are EVENT_KINDS. */
 export const CARD_KINDS: ReadonlySet<MessageKind> = new Set<MessageKind>(['todo', 'poll', 'article', 'vnote']);
 
 /** Kinds a user can delete (text and attachments). Calls, meta, profile, member_add, delete are protocol/system messages; event rows are never deletable. */
-export const DELETABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'xfer', 'todo', 'poll', 'article', 'vnote']);
+export const DELETABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'sticker', 'gif', 'xfer', 'todo', 'poll', 'article', 'vnote']);
 
 /** Kinds that can carry reactions. */
 export const REACTABLE: ReadonlySet<MessageKind> = DELETABLE;
 
 /** Kinds a message must have to be pinned (ADR-013). The `pin` row itself has weight 0: not PREVIEWABLE, DELETABLE or REACTABLE. */
-export const PINNABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'todo', 'poll', 'article', 'vnote']);
+export const PINNABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'sticker', 'gif', 'todo', 'poll', 'article', 'vnote']);
 
 /** Kinds a reply may quote (PROTOCOL.md 5b): the receiver shows the quote only for these, and only when the stored sender equals `reply.from`. */
 export const QUOTABLE: ReadonlySet<MessageKind> = PINNABLE;
 
 /** Kinds the forward picker offers (poll is NOT forwardable: a copy would not carry the votes; todo is re-sent as a fresh unchecked copy). */
-export const FORWARDABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'todo', 'article', 'vnote']);
+export const FORWARDABLE: ReadonlySet<MessageKind> = new Set<MessageKind>(['text', 'photo', 'file', 'voice', 'sticker', 'gif', 'todo', 'article', 'vnote']);
 
 /** Hidden weight-0 event rows (ADR-015): stored, sequenced and carried by `stored`, but never listed by loadLatest / loadBefore / findMessage. */
 export const EVENT_KINDS: ReadonlySet<MessageKind> = new Set<MessageKind>(['todo_op', 'vote', 'article_op']);
@@ -515,6 +539,39 @@ function decodeVoice(o: Record<string, unknown>): VoiceBody | null {
   return { v: 1, t: 'voice', ...c, duration: o.duration, waveform: o.waveform as number[], ...decodeExtras(o) };
 }
 
+/** Stickers are small images only; a hostile sender cannot make the UI download an unlimited blob or render non-image mime types. */
+export const STICKER_MAX_SIZE = 2 * 1024 * 1024;
+/** Built-in animated GIFs are small loops; cap the download to avoid hostile huge blobs. */
+export const GIF_MAX_SIZE = 8 * 1024 * 1024;
+const ART_ID_RE = /^[a-z0-9_-]{1,32}$/;
+function decodeArt(o: Record<string, unknown>, maxSize: number, mimeOk: (m: string) => boolean): (MediaCommon & { w: number; h: number; id?: string; name?: string; extras: ReturnType<typeof decodeExtras> }) | null {
+  const c = decodeCommon(o);
+  if (!c || c.size > maxSize || !mimeOk(c.mime)) return null;
+  if (!isInt(o.w, 1, 30000) || !isInt(o.h, 1, 30000)) return null;
+  const out: MediaCommon & { w: number; h: number; id?: string; name?: string; extras: ReturnType<typeof decodeExtras> } = { ...c, w: o.w, h: o.h, extras: decodeExtras(o) };
+  if (o.id !== undefined) {
+    if (!isStr(o.id) || !ART_ID_RE.test(o.id)) return null;
+    out.id = o.id;
+  }
+  if (o.name !== undefined) {
+    if (!isStr(o.name) || o.name.length > 80) return null;
+    out.name = o.name;
+  }
+  return out;
+}
+function decodeSticker(o: Record<string, unknown>): StickerBody | null {
+  const a = decodeArt(o, STICKER_MAX_SIZE, (m) => m.startsWith('image/'));
+  if (!a) return null;
+  const { extras, ...rest } = a;
+  return { v: 1, t: 'sticker', ...rest, ...extras };
+}
+function decodeGif(o: Record<string, unknown>): GifBody | null {
+  const a = decodeArt(o, GIF_MAX_SIZE, (m) => m === 'image/gif');
+  if (!a) return null;
+  const { extras, ...rest } = a;
+  return { v: 1, t: 'gif', ...rest, ...extras };
+}
+
 // ---- cards: strict decoders (only the known keys are read, nothing of the sender's objects is copied) ----
 const ITEM_ID_RE = /^[a-z0-9]{1,8}$/;
 const VNOTE_MIME_RE = /^video\/(mp4|webm)(;codecs=[\w.,+\- "]+)?$/;
@@ -656,6 +713,10 @@ export function decodeBody(bytes: Uint8Array): MessageBody | null {
       return decodeFile(o);
     case 'voice':
       return decodeVoice(o);
+    case 'sticker':
+      return decodeSticker(o) ?? { v: 1, t: 'unknown' };
+    case 'gif':
+      return decodeGif(o) ?? { v: 1, t: 'unknown' };
     case 'todo':
       return decodeTodo(o) ?? { v: 1, t: 'unknown' };
     case 'todo_op':
@@ -679,7 +740,7 @@ export function decodeBody(bytes: Uint8Array): MessageBody | null {
 export function mediaIdsOf(b: MessageBody | null): string[] {
   if (!b) return [];
   if (b.t === 'photo') return [b.mediaId, ...(b.more ?? []).map((m) => m.mediaId)];
-  if (b.t === 'file' || b.t === 'voice' || b.t === 'vnote') return [b.mediaId];
+  if (b.t === 'file' || b.t === 'voice' || b.t === 'sticker' || b.t === 'gif' || b.t === 'vnote') return [b.mediaId];
   return [];
 }
 

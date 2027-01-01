@@ -36,6 +36,10 @@ export function snippetOf(m: MessageView): string {
       return `\u{1F4C4} ${oneLine(b?.name ?? ms('file'))}`;
     case 'voice':
       return `\u{1F3A4} ${t('msg.voice')}`;
+    case 'sticker':
+      return `\u{1F5BC} ${oneLine((b as { name?: string })?.name ?? t('msg.sticker'))}`;
+    case 'gif':
+      return `\u{1F3AC} ${t('msg.gif')}`;
     case 'todo':
       return `\u2611 ${oneLine((m.body as { title?: string } | null)?.title || t('msg.todo'))}`;
     case 'poll':
@@ -73,6 +77,8 @@ export function forwardable(m: MessageView): boolean {
     case 'photo':
     case 'file':
     case 'voice':
+    case 'sticker':
+    case 'gif':
     case 'vnote':
       return (b.size ?? 0) + (b.more ?? []).reduce((n, x) => n + x.size, 0) <= FORWARD_MAX_BYTES;
     case 'todo':

@@ -1318,9 +1318,14 @@ export class Engine {
   notifyTyping(chatId: string): void {
     this.typing.notify(chatId);
   }
-  /** True while the peer of a direct chat is typing. Updates arrive as the `typing` event. */
+  /** True while any peer is typing in `chatId`. Updates arrive as the `typing` event. */
   isTyping(chatId: string): boolean {
     return this.typing.isTyping(chatId);
+  }
+
+  /** User ids currently typing in `chatId` (the direct peer or group members). Updates arrive as the `typing` event. */
+  typingUsers(chatId: string): string[] {
+    return this.typing.typingUsers(chatId);
   }
 
   // ---- public facade for features (S9): replaces `internals` ------------------------------------------------------

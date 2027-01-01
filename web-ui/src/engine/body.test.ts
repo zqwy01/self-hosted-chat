@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AVATAR_MAX_B64, DELETABLE, WALLPAPER_PHOTO_MAX_BYTES, decodeBody, encodeBody, MAX_FWD_NAME, normalizeExtras, PINNABLE, PREVIEWABLE, previewOf, REACTABLE, sanitizeFwdName, type TextBody } from './body';
+import { AVATAR_MAX_B64, DELETABLE, FORWARDABLE, GIF_MAX_SIZE, QUOTABLE, STICKER_MAX_SIZE, WALLPAPER_PHOTO_MAX_BYTES, decodeBody, encodeBody, MAX_FWD_NAME, mediaIdsOf, normalizeExtras, PINNABLE, PREVIEWABLE, previewOf, REACTABLE, sanitizeFwdName, type TextBody } from './body';
 import { enc } from './text';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
@@ -327,7 +327,7 @@ describe('pin body (ADR-013, PROTOCOL 5g)', () => {
     expect(PREVIEWABLE.has('pin')).toBe(false);
     expect(DELETABLE.has('pin')).toBe(false);
     expect(REACTABLE.has('pin')).toBe(false);
-    expect([...PINNABLE].sort()).toEqual(['article', 'file', 'photo', 'poll', 'text', 'todo', 'vnote', 'voice']);
+    expect([...PINNABLE].sort()).toEqual(['article', 'file', 'gif', 'photo', 'poll', 'sticker', 'text', 'todo', 'vnote', 'voice']);
     expect(previewOf(parse(ok))).toBe('');
   });
 });
@@ -366,5 +366,56 @@ describe('group photo body (PROTOCOL 5h)', () => {
     for (const b of [{ avatar: '' }, { avatar: 'zz' }, { at: -1 }, { at: undefined }, { avatar: undefined }]) expect(parse({ ...m, ...b }), JSON.stringify(b)).toBeNull();
     expect(parse({ v: 1, t: 'meta', op: 'name', name: 'G' })).toEqual({ v: 1, t: 'meta', op: 'name', name: 'G' });
     expect(parse({ v: 1, t: 'meta', op: 'other' })).toBeNull();
+  });
+});
+
+describe('sticker body (encrypted image attachment)', () => {
+  const ok = { v: 1, t: 'sticker', ...media, mime: 'image/png', w: 192, h: 192, id: 'hello', name: 'hello.png' };
+  it('round-trips and carries its media id, and belongs to the attachment kind sets', () => {
+    expect(parse(ok)).toEqual(ok);
+    expect(decodeBody(encodeBody(ok as never))).toEqual(ok);
+    expect(mediaIdsOf(parse(ok))).toEqual([ID]);
+    expect(PREVIEWABLE.has('sticker')).toBe(true);
+    expect(DELETABLE.has('sticker')).toBe(true);
+    expect(REACTABLE.has('sticker')).toBe(true);
+    expect(PINNABLE.has('sticker')).toBe(true);
+  });
+  it('rejects non-image mime, oversize, bad dimensions, bad id/name', () => {
+    const bad = [
+      { ...ok, mime: 'text/html' },
+      { ...ok, size: STICKER_MAX_SIZE + 1 },
+      { ...ok, w: 0 },
+      { ...ok, h: '192' },
+      { ...ok, id: '../evil' },
+      { ...ok, name: 'x'.repeat(81) },
+    ];
+    for (const b of bad) expect(parse(b)).toEqual({ v: 1, t: 'unknown' });
+    expect(parse({ ...ok, id: undefined, name: undefined })).toEqual({ v: 1, t: 'sticker', ...media, mime: 'image/png', w: 192, h: 192 });
+  });
+});
+
+describe('gif body (encrypted animated image attachment)', () => {
+  const ok = { v: 1, t: 'gif', ...media, mime: 'image/gif', w: 128, h: 128, id: 'hello', name: 'hello' };
+  it('round-trips and belongs to the attachment kind sets', () => {
+    expect(parse(ok)).toEqual(ok);
+    expect(decodeBody(encodeBody(ok as never))).toEqual(ok);
+    expect(mediaIdsOf(parse(ok))).toEqual([ID]);
+    expect(previewOf(parse(ok))).toBe('');
+    expect(PREVIEWABLE.has('gif')).toBe(true);
+    expect(DELETABLE.has('gif')).toBe(true);
+    expect(REACTABLE.has('gif')).toBe(true);
+    expect(PINNABLE.has('gif')).toBe(true);
+    expect(QUOTABLE.has('gif')).toBe(true);
+    expect(FORWARDABLE.has('gif')).toBe(true);
+  });
+  it('only accepts image/gif up to GIF_MAX_SIZE, with sane dimensions and display hints', () => {
+    for (const b of [
+      { ...ok, mime: 'image/png' },
+      { ...ok, size: GIF_MAX_SIZE + 1 },
+      { ...ok, w: 0 },
+      { ...ok, id: '../evil' },
+      { ...ok, name: 'x'.repeat(81) },
+    ]) expect(parse(b), JSON.stringify(b)).toEqual({ v: 1, t: 'unknown' });
+    expect(parse({ ...ok, id: undefined, name: undefined })).toEqual({ v: 1, t: 'gif', ...media, mime: 'image/gif', w: 128, h: 128 });
   });
 });
