@@ -263,6 +263,15 @@ export function Composer({ chatId, initialDraft, onSent, focusOnOpen = false }: 
             autocapitalize="sentences"
             onInput={onInput}
             onKeyDown={onKeyDown}
+            onFocus={() => {
+              // Android keyboard can cover the composer until the visual viewport settles; bring it back into view.
+              const el = ta.current;
+              const show = () => { el?.scrollIntoView({ block: 'end', inline: 'nearest' }); if (window.scrollY !== 0) window.scrollTo(0, 0); };
+              show();
+              setTimeout(show, 60);
+              setTimeout(show, 180);
+              setTimeout(show, 350);
+            }}
             onCompositionStart={() => (composing.current = true)}
             onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)}
           />
@@ -276,7 +285,7 @@ export function Composer({ chatId, initialDraft, onSent, focusOnOpen = false }: 
             />
           )}
           {composerPlugins.list().map((p) => (p.Above ? <p.Above key={p.id} ctx={ctx} /> : null))}
-          <EmojiButton field={ta} onInsert={insertAtCaret} />
+          <EmojiButton field={ta} onInsert={insertAtCaret} chatId={chatId} />
           {btn === 'hidden' && !hasText && composerRight.list().map((e) => <e.component key={e.id} chatId={chatId} />)}
           {btn !== 'hidden' && (
             <button

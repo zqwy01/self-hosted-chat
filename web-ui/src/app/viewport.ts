@@ -20,15 +20,34 @@ export function initViewport(): () => void {
   const schedule = () => {
     if (!raf) raf = requestAnimationFrame(apply);
   };
+  // Android soft keyboard: some browsers update the visual viewport without a reliable resize event sequence around focus.
+  const nudge = () => {
+    // Android sometimes scrolls the layout viewport when the keyboard opens; keep it pinned.
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+  };
+  const onFocus = (e: FocusEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (!t || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable)) return;
+    schedule();
+    nudge();
+    setTimeout(() => { schedule(); nudge(); }, 50);
+    setTimeout(() => { schedule(); nudge(); t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, 150);
+    setTimeout(() => { schedule(); nudge(); }, 300);
+    setTimeout(() => { schedule(); nudge(); }, 500);
+  };
   apply();
   vv?.addEventListener('resize', schedule);
-  vv?.addEventListener('scroll', schedule);
+  vv?.addEventListener('scroll', () => { schedule(); nudge(); });
   addEventListener('resize', schedule);
   addEventListener('orientationchange', schedule);
+  document.addEventListener('focusin', onFocus);
+  document.addEventListener('focusout', () => { schedule(); setTimeout(() => { schedule(); nudge(); }, 60); });
   return () => {
     vv?.removeEventListener('resize', schedule);
     vv?.removeEventListener('scroll', schedule);
     removeEventListener('resize', schedule);
     removeEventListener('orientationchange', schedule);
+    document.removeEventListener('focusin', onFocus);
+    document.removeEventListener('focusout', schedule);
   };
 }
