@@ -76,6 +76,11 @@ export const IconChevronLeft = (p: P) => (
     <path d="M15 5l-7 7 7 7" />
   </svg>
 );
+export const IconExpand = (p: P) => (
+  <svg {...base} {...p} class="icon">
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+);
 
 /** File-type glyph; `kind` only changes the inner mark, the page outline is shared. */
 export function IconFileKind({ kind }: { kind: FileKind }) {

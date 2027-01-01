@@ -9,8 +9,10 @@ import { saveBlob } from '../../media/save';
 import { openSaveSink } from '../../media/filesink';
 import { classify, mediaLimits, refreshLimits, ttlHours } from '../../media/limits';
 import { player } from '../../media/player';
-import { IconAlert, IconCheck, IconDownload, IconFileKind, IconPlay, Ring } from './icons';
+import { IconAlert, IconCheck, IconDownload, IconExpand, IconFileKind, IconPlay, Ring } from './icons';
 import { fetchMediaBlob, limited, streamMedia } from './net';
+import { etaText } from './progress';
+import { openVideoViewer } from './VideoViewer';
 import { releaseVideo, takeVideo } from './videoPlay';
 import { cs } from '../cards/ui/strings';
 
@@ -20,12 +22,6 @@ const STREAM_FROM = 64 * 1024 * 1024;
 /** Videos up to this size can be decrypted for inline playback (kept in memory as a blob URL).
  * Kept at STREAM_FROM so we never force-download a video that would be loaded into memory anyway. */
 const MAX_INLINE_VIDEO = STREAM_FROM;
-/** Rough remaining time from bytes already decrypted and elapsed wall-clock time. */
-function etaText(loaded: number, total: number, elapsedMs: number): string {
-  if (loaded <= 0 || loaded >= total || elapsedMs < 400) return '';
-  const sec = Math.ceil((total - loaded) / (loaded / (elapsedMs / 1000)));
-  return Number.isFinite(sec) && sec > 0 ? formatDuration(sec) : '';
-}
 
 export function FileBubble({ msg }: { msg: MessageView }) {
   const b = msg.body as FileBody | null;
@@ -236,6 +232,11 @@ export function FileBubble({ msg }: { msg: MessageView }) {
           {!vReady && !vLoading && !expired && (
             <button type="button" class="vn-btn vfb-btn" aria-label={inline ? t('vnote.play') : t('common.download')} onClick={() => void (inline ? play() : tap())}>
               {inline ? <IconPlay /> : <IconDownload />}
+            </button>
+          )}
+          {inline && !expired && (
+            <button type="button" class="vfb-expand" aria-label={t('media.videoExpand')} onClick={() => openVideoViewer(b)}>
+              <IconExpand />
             </button>
           )}
           {vLoading && (
