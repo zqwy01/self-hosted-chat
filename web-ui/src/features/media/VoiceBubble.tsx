@@ -12,6 +12,7 @@ import { canFallback, type Pcm } from '../../media/opusFallback';
 import { saveBlob } from '../../media/save';
 import { IconAlert, IconDownload, IconPause, IconPlay, Ring } from './icons';
 import { fetchMediaBlob, limited } from './net';
+import { pauseVideos } from './videoPlay';
 
 /** Decoded PCM of recent fallback voices (webm/opus on browsers that cannot play it), newest last. */
 const pcmCache = new Map<string, Pcm>();
@@ -161,6 +162,7 @@ export function VoiceBubble({ msg }: { msg: MessageView }) {
   };
 
   const play = async (from = 0) => {
+    pauseVideos(); // only one inline video/voice at a time
     if (viaWasm) return playWasm(from);
     if (pl.isCurrent(id) && pl.state.peek().error === null && mediaCache.has(id)) {
       if (from > 0) pl.seek(id, from, b.duration);

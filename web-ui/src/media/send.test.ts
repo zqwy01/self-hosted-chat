@@ -166,4 +166,26 @@ describe('send orchestration', () => {
     await until(() => sendViews.value.length === 0);
     expect(t.cache.size).toBe(1); // own round video plays without a re-download
   });
+
+  it('a video with empty File.type gets its MIME from the extension, keeps poster metadata and is cached for instant replay', async () => {
+    const t = setup();
+    const f = Object.assign(new Blob([new Uint8Array(4000)]), { name: 'my_clip.MP4' }); // type === ''
+    t.sender.file('c1', f, f.name, {}, { w: 640, h: 360, duration: 3.26, thumb: 'AAAA' });
+    expect(sendViews.value[0]).toMatchObject({ kind: 'file', thumb: 'AAAA', count: 1 });
+    await until(() => t.enq.mock.calls.length === 1);
+    const body = t.enq.mock.calls[0]![1] as FileBody;
+    expect(body).toMatchObject({ t: 'file', name: 'my_clip.MP4', mime: 'video/mp4', size: 4000, w: 640, h: 360, duration: 3.3, thumb: 'AAAA' });
+    expect(decodeBody(encodeBody(body))).toEqual(body);
+    await until(() => sendViews.value.length === 0);
+    expect(t.cache.size).toBe(1);
+  });
+
+  it('a big file upload is not kept in the in-memory cache', async () => {
+    const t = setup();
+    const big = Object.assign(new Blob([new Uint8Array(9 * 1024 * 1024)], { type: 'video/mp4' }), { name: 'big.mp4' });
+    t.sender.file('c1', big);
+    await until(() => t.enq.mock.calls.length === 1);
+    await until(() => sendViews.value.length === 0);
+    expect(t.cache.size).toBe(0);
+  });
 });

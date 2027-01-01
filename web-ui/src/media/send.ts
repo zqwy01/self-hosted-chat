@@ -1,14 +1,14 @@
 /**
  * Upload-then-send orchestration. A message exists in the chat only once every attachment is on the server (so the receiver never
  * sees a message that points at nothing); until then the composer tray shows progress/cancel/retry. The message is enqueued exactly
- * once, however often an upload had to be retried. Own photos/voice go straight into the decrypted cache (no re-download).
+ * once, however often an upload had to be retried. Own photos/voice and small files go straight into the decrypted cache (no re-download).
  */
-import type { Extras, FileBody, PhotoBody, PhotoItem, VnoteBody, VoiceBody } from '../engine/body';
+import type { Extras, FileBody, GifBody, PhotoBody, PhotoItem, StickerBody, VnoteBody, VoiceBody } from '../engine/body';
 import { lockGeneration } from '../app/lockCleanup';
 import { randomBytes } from '../crypto';
 import { toB64u } from './b64';
 import { MediaCache } from './cache';
-import { sanitizeFileName } from './filename';
+import { sanitizeFileName, videoMimeFromName } from './filename';
 import { classify } from './limits';
 import { sendViews, type SendView } from './sendstate';
 import { UploadJob, type UploadParams } from './upload';
@@ -22,7 +22,7 @@ export interface PhotoAtt {
 }
 export interface Deps {
   makeJob(p: UploadParams): UploadJob;
-  enqueue(chatId: string, body: PhotoBody | FileBody | VoiceBody | VnoteBody): Promise<unknown>;
+  enqueue(chatId: string, body: PhotoBody | FileBody | VoiceBody | StickerBody | GifBody | VnoteBody): Promise<unknown>;
   cache: Pick<MediaCache, 'put'>;
   uuid(): string;
   /** how many records upload at once */
@@ -38,7 +38,10 @@ interface Item {
   mime: string;
 }
 
-type Build = (done: { item: Item; ctSha256: string }[]) => PhotoBody | FileBody | VoiceBody | VnoteBody;
+type Build = (done: { item: Item; ctSha256: string }[]) => PhotoBody | FileBody | VoiceBody | StickerBody | GifBody | VnoteBody;
+
+/** Files above this are not put into the in-memory decrypted cache after sending (only photos/voice/short clips are). */
+const OWN_FILE_CACHE_MAX = 8 * 1024 * 1024;
 
 export class Sender {
   private running = 0;
@@ -85,18 +88,57 @@ export class Sender {
 
   /** One file, original bytes. `meta` may carry video poster/dimensions/duration for inline preview. */
   file(chatId: string, file: Blob & { name?: string }, name?: string, extras: Extras = {}, meta: { w?: number; h?: number; duration?: number; thumb?: string } = {}): Record {
-    const it = this.item(chatId, file, file.type || 'application/octet-stream');
     const fname = sanitizeFileName(name ?? file.name ?? 'file');
+    const mime = file.type && file.type !== 'application/octet-stream' ? file.type : (videoMimeFromName(fname) || file.type || 'application/octet-stream');
+    const it = this.item(chatId, file, mime);
     const m: Partial<Pick<FileBody, 'thumb' | 'w' | 'h' | 'duration'>> = {};
     if (meta.thumb) m.thumb = meta.thumb;
     if (meta.w && meta.h) { m.w = Math.round(meta.w); m.h = Math.round(meta.h); }
     if (typeof meta.duration === 'number' && Number.isFinite(meta.duration) && meta.duration > 0) m.duration = Math.round(meta.duration * 10) / 10;
-    return this.add(chatId, 'file', [it], { count: 1, name: fname, build: ([d]) => ({ v: 1, t: 'file', ...this.common(d!.item, d!.ctSha256), name: fname, ...m, ...extras }) });
+    return this.add(chatId, 'file', [it], { count: 1, name: fname, thumb: m.thumb, build: ([d]) => ({ v: 1, t: 'file', ...this.common(d!.item, d!.ctSha256), name: fname, ...m, ...extras }) });
   }
 
   voice(chatId: string, rec: { blob: Blob; mime: string; duration: number; waveform: number[] }, extras: Extras = {}): Record {
     const it = this.item(chatId, rec.blob, rec.mime);
     return this.add(chatId, 'voice', [it], { count: 1, build: ([d]) => ({ v: 1, t: 'voice', ...this.common(d!.item, d!.ctSha256), duration: Math.round(rec.duration * 10) / 10, waveform: rec.waveform, ...extras }) });
+  }
+
+  /** One sticker, built-in or from the user's own pack, encrypted and uploaded like any other attachment. */
+  sticker(chatId: string, blob: Blob, o: { w: number; h: number; id?: string; name?: string }, extras: Extras = {}): Record {
+    const it = this.item(chatId, blob, blob.type || 'image/png');
+    return this.add(chatId, 'sticker', [it], {
+      count: 1,
+      name: o.name,
+      build: ([d]) => ({
+        v: 1,
+        t: 'sticker',
+        ...this.common(d!.item, d!.ctSha256),
+        w: Math.max(1, Math.min(30000, Math.round(o.w))),
+        h: Math.max(1, Math.min(30000, Math.round(o.h))),
+        ...(o.id ? { id: o.id } : {}),
+        ...(o.name ? { name: o.name.slice(0, 80) } : {}),
+        ...extras,
+      }),
+    });
+  }
+
+  /** One animated GIF (built-in or personal), encrypted and uploaded like any other attachment. */
+  gif(chatId: string, blob: Blob, o: { w: number; h: number; id?: string; name?: string }, extras: Extras = {}): Record {
+    const it = this.item(chatId, blob, 'image/gif');
+    return this.add(chatId, 'gif', [it], {
+      count: 1,
+      name: o.name,
+      build: ([d]) => ({
+        v: 1,
+        t: 'gif',
+        ...this.common(d!.item, d!.ctSha256),
+        w: Math.max(1, Math.min(30000, Math.round(o.w))),
+        h: Math.max(1, Math.min(30000, Math.round(o.h))),
+        ...(o.id ? { id: o.id } : {}),
+        ...(o.name ? { name: o.name.slice(0, 80) } : {}),
+        ...extras,
+      }),
+    });
   }
 
   /** One round video (ADR-015): the recorded blob as is, with its 64 px first-frame thumb. */
@@ -113,7 +155,7 @@ export class Sender {
    * Forward by reference: the attachments are already on the server (the caller registered a ref for this chat), so nothing is uploaded; the
    * message with the same keys is queued directly. Resolves once it is in the outbox, rejects when the engine refuses it.
    */
-  reference(chatId: string, body: PhotoBody | FileBody | VoiceBody | VnoteBody): Promise<unknown> {
+  reference(chatId: string, body: PhotoBody | FileBody | VoiceBody | StickerBody | GifBody | VnoteBody): Promise<unknown> {
     return this.d.enqueue(chatId, body);
   }
 
@@ -226,8 +268,11 @@ export class Record {
       return;
     }
     this.enqueued = true;
-    // not after a lock that arrived meanwhile: that would make a fresh blob URL of decrypted media right after the cache was emptied
-    if (this.kind !== 'file' && !this.cancelled && gen === lockGeneration()) for (const it of this.items) this.d.cache.put(it.mediaId, it.blob);
+    // not after a lock that arrived meanwhile: that would make a fresh blob URL of decrypted media right after the cache was emptied.
+    // Small files (including short videos) are cached so the sender can replay them offline; big files stay streamed from the server.
+    if (!this.cancelled && gen === lockGeneration()) for (const it of this.items) {
+      if (this.kind !== 'file' || it.blob.size <= OWN_FILE_CACHE_MAX) this.d.cache.put(it.mediaId, it.blob);
+    }
     this.forget();
   }
 

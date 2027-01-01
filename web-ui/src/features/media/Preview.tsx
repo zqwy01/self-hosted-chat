@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { toast } from '../../app/toast';
-import { MAX_ALBUM } from '../../engine/body';
+import { MAX_ALBUM, MAX_MEDIA_SIZE } from '../../engine/body';
 import { currentLang, t } from '../../i18n';
-import { fileKind, formatBytes, sanitizeFileName } from '../../media/filename';
+import { fileKind, formatBytes, sanitizeFileName, videoMimeFromName } from '../../media/filename';
 import { classify, fmtLimit, mediaLimits, refreshLimits, ttlHours } from '../../media/limits';
 import { type Processed, processOne } from '../../media/photos';
 import { openOverlay } from '../../ui/overlays';
@@ -31,6 +31,8 @@ interface Item {
   url?: string;
   vmeta?: { w: number; h: number; duration: number; thumb?: string };
   vprobing?: boolean;
+  /** A probe that returned no metadata (unsupported codec/container) is not retried in a loop. */
+  vprobeFail?: boolean;
 }
 
 let uid = 0;
@@ -62,14 +64,14 @@ function Preview({ chatId, files, mode, close }: PreviewArgs & { close: () => vo
     }
   };
 
-  // For video files attached as "file", probe poster/duration (best-effort, before send).
+  // For video files attached as "file", probe poster/duration (best-effort, once per item, before send).
   useEffect(() => {
     for (const it of items) {
-      if (it.state !== 'asfile' || it.vprobing || it.vmeta || !isVideoFile(it.file)) continue;
+      if (it.state !== 'asfile' || it.vprobing || it.vmeta || it.vprobeFail || !isVideoFile(it.file)) continue;
       patch(it.id, { vprobing: true });
       void probeVideo(it.file).then((m) => {
         if (!alive.current) return;
-        patch(it.id, { vprobing: false, vmeta: m });
+        patch(it.id, { vprobing: false, ...(m ? { vmeta: m } : { vprobeFail: true }) });
       });
     }
   }, [items]);
@@ -83,8 +85,21 @@ function Preview({ chatId, files, mode, close }: PreviewArgs & { close: () => vo
   }, []);
 
   useEffect(() => void refreshLimits(), []);
-  const busy = items.some((i) => i.state === 'processing');
-  const sendable = items.filter((i) => (i.state === 'ready' || i.state === 'asfile') && classify(i.file.size) !== 'toobig');
+  // wait for photo processing and video probing so metadata is never silently lost on send
+  const busy = items.some((i) => i.state === 'processing' || i.vprobing);
+  const mimeOk = (f: File): boolean => {
+    const mt = f.type || videoMimeFromName(f.name) || 'application/octet-stream';
+    return mt.length <= 100 && /^[\w.+-]+\/[\w.+-]+(;[\w=.+, \-"]+)?$/.test(mt);
+  };
+  const sendable = items.filter(
+    (i) =>
+      (i.state === 'ready' || i.state === 'asfile') &&
+      classify(i.file.size) !== 'toobig' &&
+      i.file.size >= 1 &&
+      i.file.size <= MAX_MEDIA_SIZE &&
+      sanitizeFileName(i.file.name).length <= 255 &&
+      mimeOk(i.file),
+  );
 
   const remove = (id: number) => {
     const rest = items.filter((i) => i.id !== id);
@@ -122,8 +137,7 @@ function Preview({ chatId, files, mode, close }: PreviewArgs & { close: () => vo
         queued++;
       }
       for (const i of sendable.filter((x) => x.state === 'asfile')) {
-        const meta = (i as unknown as { vmeta?: { w: number; h: number; duration: number; thumb?: string } }).vmeta;
-        s.file(chatId, i.file, sanitizeFileName(i.file.name), queued ? {} : extras, meta);
+        s.file(chatId, i.file, sanitizeFileName(i.file.name), queued ? {} : extras, i.vmeta);
         queued++;
       }
     } catch (e) {
@@ -251,12 +265,13 @@ function BigNote({ size }: { size: number }) {
 
 function FileRow({ it }: { it: Item }) {
   const name = sanitizeFileName(it.file.name);
+  const mime = it.file.type || videoMimeFromName(name) || 'application/octet-stream';
   return (
     <div class="pv-file-wrap">
     <div class="pv-file">
       <span class="fb-icon">
         <span class="fb-glyph">
-          <IconFileKind kind={fileKind(it.file.type, name)} />
+          <IconFileKind kind={fileKind(mime, name)} />
         </span>
       </span>
       <span class="fb-text">

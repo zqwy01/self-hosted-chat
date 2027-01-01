@@ -19,11 +19,22 @@ export function sanitizeFileName(raw: string, max = 120): string {
 
 export type FileKind = 'image' | 'video' | 'audio' | 'pdf' | 'archive' | 'doc' | 'sheet' | 'text' | 'other';
 
+const VIDEO_EXT: Record<string, string> = {
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  ogv: 'video/ogg', mkv: 'video/x-matroska', avi: 'video/x-msvideo', '3gp': 'video/3gpp',
+};
+
+/** Fallback MIME for video extensions when the OS/picker left `File.type` empty. */
+export function videoMimeFromName(name: string): string | undefined {
+  const ext = (name.toLowerCase().split('.').pop() ?? '');
+  return VIDEO_EXT[ext];
+}
+
 export function fileKind(mime: string, name: string): FileKind {
   const m = mime.toLowerCase();
   const ext = name.toLowerCase().split('.').pop() ?? '';
   if (m.startsWith('image/')) return 'image';
-  if (m.startsWith('video/')) return 'video';
+  if (m.startsWith('video/') || ext in VIDEO_EXT) return 'video';
   if (m.startsWith('audio/')) return 'audio';
   if (m === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (/zip|rar|7z|tar|gzip/.test(m) || ['zip', 'rar', '7z', 'tar', 'gz', 'tgz'].includes(ext)) return 'archive';

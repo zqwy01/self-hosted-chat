@@ -47,14 +47,30 @@ export async function probeVideo(file: Blob, timeoutMs = 4000): Promise<VideoMet
     v.playsInline = true;
     v.preload = 'auto';
     const end = Date.now() + timeoutMs;
-    const once = (ev: string) =>
+    const once = (ev: string, cap: number) =>
       new Promise<void>((res, rej) => {
-        const left = Math.max(80, end - Date.now());
-        const id = window.setTimeout(() => rej(new Error('timeout')), left);
-        v.addEventListener(ev, () => (window.clearTimeout(id), res()), { once: true });
-        v.addEventListener('error', () => (window.clearTimeout(id), rej(new Error('error'))), { once: true });
+        const left = Math.max(80, Math.min(cap, end - Date.now()));
+        const ok = (): void => {
+          window.clearTimeout(id);
+          v.removeEventListener(ev, ok);
+          v.removeEventListener('error', err);
+          res();
+        };
+        const err = (): void => {
+          window.clearTimeout(id);
+          v.removeEventListener(ev, ok);
+          v.removeEventListener('error', err);
+          rej(new Error('error'));
+        };
+        const id = window.setTimeout(() => {
+          v.removeEventListener(ev, ok);
+          v.removeEventListener('error', err);
+          rej(new Error('timeout'));
+        }, left);
+        v.addEventListener(ev, ok, { once: true });
+        v.addEventListener('error', err, { once: true });
       });
-    const meta = once('loadeddata');
+    const meta = once('loadeddata', timeoutMs);
     v.src = url;
     await meta;
     const w = v.videoWidth || 0;
@@ -73,13 +89,16 @@ export async function probeVideo(file: Blob, timeoutMs = 4000): Promise<VideoMet
     const seeks = [0.1, 0.4, 1.0, 2.0];
     if (duration > 4) seeks.push(duration / 2);
     for (const t of seeks) {
-      try {
-        const seeked = once('seeked');
-        seeked.catch(() => undefined);
-        v.currentTime = Math.min(t, duration > 0 ? Math.max(0, duration - 0.05) : t);
-        await seeked;
-      } catch {
-        break;
+      const target = Math.min(t, duration > 0 ? Math.max(0, duration - 0.05) : t);
+      if (Math.abs(v.currentTime - target) >= 0.05) {
+        try {
+          const seeked = once('seeked', 1200);
+          seeked.catch(() => undefined);
+          v.currentTime = target;
+          await seeked;
+        } catch {
+          break;
+        }
       }
       g.drawImage(v, 0, 0, tw, th);
       const luma = avgLuma(g, tw, th);
@@ -90,7 +109,12 @@ export async function probeVideo(file: Blob, timeoutMs = 4000): Promise<VideoMet
     }
     // fallback: draw current frame even if dark
     if (!best) {
-      try { g.drawImage(v, 0, 0, tw, th); best = { luma: avgLuma(g, tw, th), b64: encodeThumb(c) || '' }; } catch {}
+      try {
+        g.drawImage(v, 0, 0, tw, th);
+        best = { luma: avgLuma(g, tw, th), b64: encodeThumb(c) || '' };
+      } catch {
+        // a frame may not be decodable yet
+      }
     }
     return { w, h, duration: Math.round(duration * 10) / 10, thumb: best?.b64 || undefined };
   } catch {

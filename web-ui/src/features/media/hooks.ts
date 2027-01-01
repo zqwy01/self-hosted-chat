@@ -32,6 +32,8 @@ export function useVisible<T extends Element>(margin = 300): [(el: T | null) => 
 
 export interface Loaded {
   url?: string;
+  /** Decrypted bytes behind `url`, for local actions (e.g. saving a sticker) without `fetch(blob:...)`, which CSP refuses. */
+  blob?: Blob;
   error: boolean;
   loading: boolean;
   retry(): void;
@@ -45,6 +47,7 @@ const RETRY_MS = [2000, 6000, 15000];
  */
 export function useMediaUrl(m: MediaCommon, enabled: boolean): Loaded {
   const [url, setUrl] = useState<string | undefined>(() => mediaCache.get(m.mediaId));
+  const [blob, setBlob] = useState<Blob | undefined>(() => mediaCache.getBlob(m.mediaId));
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
@@ -53,6 +56,7 @@ export function useMediaUrl(m: MediaCommon, enabled: boolean): Loaded {
     if (hit) {
       mediaCache.retain(id);
       setUrl(hit);
+      setBlob(mediaCache.getBlob(id));
       return () => mediaCache.release(id);
     }
     if (!enabled) return;
@@ -68,6 +72,7 @@ export function useMediaUrl(m: MediaCommon, enabled: boolean): Loaded {
           mediaCache.retain(id);
           retained = true;
           setUrl(u);
+          setBlob(mediaCache.getBlob(id));
           setError(false);
         })
         .catch((e: unknown) => {
@@ -85,5 +90,5 @@ export function useMediaUrl(m: MediaCommon, enabled: boolean): Loaded {
       if (retained) mediaCache.release(id);
     };
   }, [m.mediaId, enabled, nonce]);
-  return { url, error: error && !url, loading: !url && !error, retry: () => setNonce((n) => n + 1) };
+  return { url, blob, error: error && !url, loading: !url && !error, retry: () => setNonce((n) => n + 1) };
 }

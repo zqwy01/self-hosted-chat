@@ -4,7 +4,7 @@ import { t } from '../../i18n';
 import { sendViews, type SendView } from '../../media/sendstate';
 import { loadXfer } from '../transfer/loader';
 import { ttlHours, uploadErrorKey } from '../../media/limits';
-import { Ring, IconAttach, IconFileDoc, IconMic, IconRetry } from './icons';
+import { Ring, IconAttach, IconFileDoc, IconImage, IconMic, IconRetry } from './icons';
 import { IconClose } from '../../ui/Icons';
 import { usePresence } from '../../ui/motion';
 import { ActionRow } from '../actions/ActionRow';
@@ -187,19 +187,24 @@ export function Attach({ chatId }: { chatId: string; hasText: boolean }) {
       <input
         ref={(el) => setPicker('photo', el)}
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
         hidden
         tabIndex={-1}
         onChange={(e) => {
           const el = e.currentTarget as HTMLInputElement;
-          launch(Array.from(el.files ?? []), 'photo');
+          const all = Array.from(el.files ?? []);
+          if (!all.length) { el.value = ''; return; }
+          const imgs = all.filter((f) => (f.type || '').startsWith('image/'));
+          if (imgs.length === all.length) launch(imgs, 'photo');
+          else launch(all, 'file'); // mixed selection or videos: send as files (videos need the file/video path)
           el.value = '';
         }}
       />
       <input
         ref={(el) => setPicker('file', el)}
         type="file"
+        accept="*/*,video/*"
         multiple
         hidden
         tabIndex={-1}
@@ -237,10 +242,12 @@ function Chip({ v }: { v: SendView }) {
   return (
     <div class={`chip st-${v.state}`} data-kind={v.kind}>
       <span class="chip-ico">
-        {(v.kind === 'photo' || v.kind === 'vnote') && v.thumb ? (
+        {(v.kind === 'photo' || v.kind === 'vnote' || (v.kind === 'file' && v.thumb)) && v.thumb ? (
           <img src={`data:image/jpeg;base64,${v.thumb}`} alt="" style={{ background: v.bg ? `#${v.bg}` : undefined }} />
         ) : v.kind === 'voice' ? (
           <IconMic />
+        ) : v.kind === 'sticker' || v.kind === 'gif' ? (
+          <IconImage />
         ) : (
           <IconFileDoc />
         )}

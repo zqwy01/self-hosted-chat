@@ -6,7 +6,7 @@ import type { MediaErrorCode } from './errors';
 export interface SendView {
   id: string;
   chatId: string;
-  kind: 'photo' | 'file' | 'voice' | 'vnote';
+  kind: 'photo' | 'file' | 'voice' | 'sticker' | 'gif' | 'vnote';
   /** standard base64 JPEG (photos) */
   thumb?: string;
   bg?: string;

@@ -8,24 +8,45 @@ import { mediaCache } from '../../media/cache';
 import { saveBlob } from '../../media/save';
 import { openSaveSink } from '../../media/filesink';
 import { classify, mediaLimits, refreshLimits, ttlHours } from '../../media/limits';
+import { player } from '../../media/player';
 import { IconAlert, IconCheck, IconDownload, IconFileKind, IconPlay, Ring } from './icons';
 import { fetchMediaBlob, limited, streamMedia } from './net';
+import { releaseVideo, takeVideo } from './videoPlay';
 import { cs } from '../cards/ui/strings';
 
 type St = { s: 'idle' | 'loading' | 'done' | 'error' | 'expired'; p: number; err?: string };
 /** From this size a file is written to disk as it arrives instead of being collected in memory first. */
 const STREAM_FROM = 64 * 1024 * 1024;
+/** Above this a video is not decrypted into the in-memory cache: Save streams it to disk instead. */
+const MAX_INLINE_VIDEO = 24 * 1024 * 1024;
 
 export function FileBubble({ msg }: { msg: MessageView }) {
   const b = msg.body as FileBody | null;
   const [st, setSt] = useState<St>({ s: 'idle', p: 0 });
   const ctl = useRef<AbortController | null>(null);
+  const vctl = useRef<AbortController | null>(null);
   const vid = useRef<HTMLVideoElement>(null);
+  const held = useRef<string | null>(null);
   const [vLoading, setVLoading] = useState(false);
   const [vPlaying, setVPlaying] = useState(false);
-  const [vReady, setVReady] = useState(false);
+  const [vReady, setVReady] = useState(false); // source attached / controls visible
   const [vErr, setVErr] = useState<string | null>(null);
-  useEffect(() => () => ctl.current?.abort(), []);
+  useEffect(
+    () => () => {
+      ctl.current?.abort();
+      vctl.current?.abort();
+      const v = vid.current;
+      if (v) {
+        v.pause();
+        releaseVideo(v);
+        v.removeAttribute('src');
+        v.load();
+      }
+      if (held.current !== null) mediaCache.release(held.current);
+      held.current = null;
+    },
+    [],
+  );
   useEffect(() => void refreshLimits(), []); // what counts as a big file is the server's choice
   if (!b || b.t !== 'file') return <span class="muted-text">{t('msg.unsupported')}</span>;
   const name = sanitizeFileName(b.name); // the sender is not trusted
@@ -35,7 +56,9 @@ export function FileBubble({ msg }: { msg: MessageView }) {
   // a big file is deleted from the server `ttl` after it was uploaded; the message time is close enough to tell (a grace of 10 min)
   const expired = st.s === 'expired' || (big && Date.now() - msg.ts > lim.ttl * 1000 + 600_000);
   const isVideo = kind === 'video';
-  const canPlay = isVideo && typeof document !== 'undefined' && !!b.mime && document.createElement('video').canPlayType(b.mime) !== '';
+  // Try inline playback for any video under the inline size limit. canPlayType() is unreliable for real-world mobile codecs/containers,
+  // so we attempt playback and fall back to an error + Download button on failure instead of forcing download up front.
+  const canPlay = isVideo && typeof document !== 'undefined';
 
   const tap = async () => {
     if (st.s === 'loading') {
@@ -85,79 +108,127 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     }
   };
 
-  // Inline video player (for video files). Decrypts to a blob URL on first play.
+  // Inline video player (for video files). Decrypts to a cached blob URL on first play; never loads above MAX_INLINE_VIDEO.
   if (isVideo) {
+    const tooBigInline = !expired && b.size > MAX_INLINE_VIDEO;
+    const inline = !expired && !tooBigInline && canPlay;
     const play = async () => {
       const v = vid.current;
-      if (!v || vLoading) return;
+      if (!v || vLoading || !inline) return;
       if (!v.paused) {
         v.pause();
         return;
       }
       setVErr(null);
-      if (!v.getAttribute('src')) {
-        setVLoading(true);
+      // src already loaded (e.g. after decrypt): play synchronously in the user gesture (important on Android).
+      if (v.getAttribute('src')) {
+        takeVideo(v);
+        player().pause();
         try {
-          const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b)));
-          v.src = url;
-          v.load();
-          setVReady(true);
-        } catch (e) {
+          await v.play();
+        } catch {
+          if (v.error) {
+            setVErr('error');
+            setVReady(false);
+            v.removeAttribute('src');
+            v.load();
+          }
+        }
+        return;
+      }
+      const c = (vctl.current = new AbortController());
+      setVLoading(true);
+      try {
+        const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b, { signal: c.signal })));
+        if (held.current !== b.mediaId) {
+          mediaCache.retain(b.mediaId);
+          held.current = b.mediaId;
+        }
+        v.src = url;
+        v.preload = 'auto';
+        v.load();
+        // Reveal controls once a source exists so Android can start playback via a real tap even if programmatic play() is blocked after the async decrypt.
+        setVReady(true);
+      } catch (e) {
+        if (!(e instanceof MediaError && e.code === 'canceled')) {
           const code = e instanceof MediaError ? e.code : undefined;
           if (code === 'expired') setSt({ s: 'expired', p: 0 });
           else setVErr(code || 'error');
-          setVLoading(false);
-          return;
         }
         setVLoading(false);
+        return;
       }
+      setVLoading(false);
+      // autoplay may be blocked on Android after the async decrypt (gesture lost); native controls remain as fallback.
+      takeVideo(v);
+      player().pause();
       try {
         await v.play();
       } catch {
-        /* autoplay/gesture restrictions */
+        if (v.error) {
+          setVErr('error');
+          setVReady(false);
+          v.removeAttribute('src');
+          v.load();
+        }
       }
     };
     const poster = b.thumb ? `data:image/jpeg;base64,${b.thumb}` : undefined;
     const dur = typeof b.duration === 'number' && b.duration > 0 ? formatDuration(b.duration) : '';
     return (
-      <div class={`vb${vPlaying ? ' playing' : ''}${expired ? ' st-expired' : ''}`}>
-        <div class="vb-frame" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}>
-          {poster && <img class="vb-poster" src={poster} alt="" />}
+      <div class={`vfb${vPlaying ? ' playing' : ''}${expired ? ' st-expired' : ''}`}>
+        <div class="vfb-frame" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}>
+          {poster && !vPlaying && !vReady && <img class="vfb-poster" src={poster} alt="" />}
           <video
             ref={vid}
-            class={`vb-video${vReady ? ' on' : ''}`}
+            class={`vfb-video${vReady ? ' on' : ''}`}
             playsInline
             preload="metadata"
             controls={vReady}
-            onPlay={() => setVPlaying(true)}
-            onPause={() => setVPlaying(false)}
-            onEnded={() => setVPlaying(false)}
+            poster={poster}
+            onPlay={() => {
+              takeVideo(vid.current);
+              player().pause();
+              setVPlaying(true);
+            }}
+            onPause={() => {
+              releaseVideo(vid.current);
+              setVPlaying(false);
+            }}
+            onEnded={() => {
+              releaseVideo(vid.current);
+              setVPlaying(false);
+            }}
+            onLoadedMetadata={() => setVReady(true)}
             onLoadedData={() => setVReady(true)}
             onError={() => {
-              if (vid.current?.getAttribute('src')) setVErr('error');
+              if (vid.current?.getAttribute('src')) {
+                setVErr('error');
+                setVReady(false);
+                setVLoading(false);
+              }
             }}
           />
           {!vReady && !vLoading && !expired && (
-            <button type="button" class="vn-btn vb-btn" aria-label={t('vnote.play')} onClick={() => void play()}>
-              <IconPlay />
+            <button type="button" class="vn-btn vfb-btn" aria-label={inline ? t('vnote.play') : t('common.download')} onClick={() => void (inline ? play() : tap())}>
+              {inline ? <IconPlay /> : <IconDownload />}
             </button>
           )}
           {vLoading && (
-            <div class="vb-btn vb-loading" aria-label={t('common.loading')}>
+            <div class="vfb-btn vfb-loading" aria-label={t('common.loading')}>
               <span class="vn-spin" />
             </div>
           )}
-          {expired && <div class="vb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
+          {expired && <div class="vfb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
         </div>
-        <div class="vb-meta">
+        <div class="vfb-meta">
           <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
-          {!canPlay && !vErr && <span class="fb-note">{t('msg.unsupported')}</span>}
         </div>
-        <div class="vb-actions">
-          <button type="button" class="btn secondary vb-dl" onClick={() => void tap()} aria-label={t('common.download') || 'Download'}>
+        <div class="vfb-actions">
+          <button type="button" class="btn secondary vfb-dl" onClick={() => void tap()} aria-label={t('common.download') || 'Download'}>
             {st.s === 'loading' ? <Ring value={st.p} size={20} /> : st.s === 'done' ? <IconCheck /> : <IconDownload />}
             <span>{st.s === 'loading' ? `${Math.round(st.p * 100)}%` : (t('common.download') || 'Download')}</span>
           </button>

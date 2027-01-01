@@ -13,6 +13,7 @@ export interface CacheEnv {
 
 interface Entry {
   url: string;
+  blob: Blob;
   bytes: number;
   refs: number;
 }
@@ -43,11 +44,18 @@ export class MediaCache {
   }
   /** Cached URL (marks it recently used). */
   get(id: string): string | undefined {
+    return this.entry(id)?.url;
+  }
+  /** Cached decrypted blob (marks it recently used). Avoids `fetch(blob:...)`, which strict CSP `connect-src 'self'` refuses. */
+  getBlob(id: string): Blob | undefined {
+    return this.entry(id)?.blob;
+  }
+  private entry(id: string): Entry | undefined {
     const e = this.m.get(id);
     if (!e) return undefined;
     this.m.delete(id);
     this.m.set(id, e);
-    return e.url;
+    return e;
   }
   retain(id: string): void {
     const e = this.m.get(id);
@@ -62,7 +70,7 @@ export class MediaCache {
     const old = this.m.get(id);
     if (old) return this.get(id)!;
     const url = this.env.makeUrl(blob);
-    this.m.set(id, { url, bytes: blob.size, refs: 0 });
+    this.m.set(id, { url, blob, bytes: blob.size, refs: 0 });
     this.bytes += blob.size;
     this.evict(id);
     return url;

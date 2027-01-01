@@ -10,6 +10,7 @@ import { saveBlob } from '../../media/save';
 import { IconDownload, IconPause, IconPlay } from './icons';
 import { fetchMediaBlob, limited } from './net';
 import { trackRing } from './ring';
+import { releaseVideo, takeVideo } from './videoPlay';
 
 /** Mean luma of a small image (0..255), or -1 when it cannot be read: a black thumb must never make a black disc. */
 function thumbLuma(img: HTMLImageElement): number {
@@ -30,8 +31,6 @@ function thumbLuma(img: HTMLImageElement): number {
 const BLACK = 6;
 const DIM = 40;
 
-/** The one round video that is playing: starting another (or a voice message) pauses it. */
-let current: HTMLVideoElement | null = null;
 const R = 98;
 const CIRC = 2 * Math.PI * R;
 
@@ -57,7 +56,7 @@ export function VnoteBubble({ msg }: { msg: MessageView }) {
       const v = vid.current;
       if (v) {
         v.pause();
-        if (current === v) current = null;
+        releaseVideo(v);
         v.removeAttribute('src');
         v.load(); // drop the decoded media of a bubble that left the screen
       }
@@ -131,9 +130,8 @@ export function VnoteBubble({ msg }: { msg: MessageView }) {
       mediaCache.retain(id); // the poster path set src from the cache without pinning it
       held.current = id;
     }
-    if (current && current !== v) current.pause();
+    takeVideo(v); // another round/video bubble pauses
     player().pause(); // a voice message that is playing stops
-    current = v;
     try {
       await v.play(); // sound on: the tap is the user's choice to hear it
     } catch {
