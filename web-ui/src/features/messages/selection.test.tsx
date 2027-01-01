@@ -115,7 +115,7 @@ describe('selection mode in the list', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('the click that ends the long press which started the mode does not toggle the message off again', async () => {
+  it('the click that ends a selection-starting long press does not toggle the message off again (vnote)', async () => {
     const { container } = await mountList();
     act(() => startSelect(list[0]!, true));
     await waitFor(() => expect(container.querySelector('.sel-check')).not.toBeNull());

@@ -123,7 +123,7 @@ describe('chips', () => {
 });
 
 describe('round video on a touch screen', () => {
-  it('a long press on the disc opens the menu with the reaction row (not selection mode); a long press elsewhere still selects', async () => {
+  it('a long press on the disc opens the menu with the reaction row (selection is available from the menu)', async () => {
     vi.useFakeTimers();
     try {
       const { container } = mount(view({ kind: 'vnote' }));
@@ -138,9 +138,6 @@ describe('round video on a touch screen', () => {
       fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'React with 👍' }));
       expect(setReaction).toHaveBeenLastCalledWith('c', 'cm1', '👍');
       expect(selection.value).toBeNull();
-      fireEvent.pointerDown(bubble, { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
-      act(() => void vi.advanceTimersByTime(600));
-      expect(selection.value?.items.size).toBe(1);
     } finally {
       vi.useRealTimers();
     }

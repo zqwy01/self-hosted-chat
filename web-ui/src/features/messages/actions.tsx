@@ -1,7 +1,7 @@
 /**
- * Message actions: a small menu opened by a single tap (touch, pen), right-click, or the keyboard (Enter / Space / Menu key / Shift+F10 on the focused
- * bubble). The menu itself and the dialogs are in menuHost.tsx (loaded on first use); this file holds the gestures and the open / close state.
- * A long press (touch) starts selection mode instead (selection.ts); a swipe to the right is the shortcut for Reply.
+ * Message actions: a small menu opened by a single tap (touch, pen), a long press (touch/pen), right-click, or the keyboard
+ * (Enter / Space / Menu key / Shift+F10 on the focused bubble). The menu itself and the dialogs are in menuHost.tsx (loaded on first use);
+ * this file holds the gestures and the open / close state. "Select" in that menu enters selection mode (selection.ts); a swipe to the right is the shortcut for Reply.
  * See docs/UX.md "Message actions".
  */
 import { signal } from '@preact/signals';
@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { onLock } from '../../app/lockCleanup';
 import { DELETABLE, type MessageView } from '../../engine';
 import { canReplyIn, startReply } from './reply';
-import { startSelect } from './selection';
+
 
 /** Own or received text / photo / file / voice message that is stored (has a seq) and not already deleted. Calls, system rows, tombstones: no actions. */
 export const canAct = (m: MessageView): boolean => m.seq !== null && m.state === 'ok' && !m.deleted && DELETABLE.has(m.kind);
@@ -56,8 +56,8 @@ export const noteOutsideTap = (): void => {
 };
 
 /**
- * Props for the bubble element: single tap (touch, pen), right-click, Menu key / Enter / Space on the focused bubble open the menu;
- * a long touch press starts selection mode (on a round video it opens the menu, which has Select); a swipe to the right replies. A plain left click with a mouse does nothing.
+ * Props for the bubble element: single tap (touch, pen), a long touch press, right-click, or Menu key / Enter / Space on the focused bubble open the menu
+ * (the menu offers "Select"); a swipe to the right replies. A plain left click with a mouse does nothing.
  */
 export function useBubbleGestures(msg: MessageView, enabled: boolean) {
   const st = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; swipe: boolean; dx: number; pt: string }>({ x: 0, y: 0, fired: false, swipe: false, dx: 0, pt: '' });
@@ -100,14 +100,10 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       st.current.x = e.clientX;
       st.current.y = e.clientY;
       const el = e.currentTarget as HTMLElement;
-      // a round video fills its bubble with a play button, so a tap never reaches the menu: a long press there opens the menu (reactions, Select, ...) instead of selection mode
-      const onVnote = !!(e.target as HTMLElement).closest?.('.vn');
       st.current.timer = setTimeout(() => {
         st.current.fired = true;
         navigator.vibrate?.(12);
-        if (onVnote && el.isConnected) {
-          openMenu(msg, { x: st.current.x, y: st.current.y }, el, false, true);
-        } else startSelect(msg, true);
+        if (el.isConnected) openMenu(msg, { x: st.current.x, y: st.current.y }, el, false, true);
       }, LONG_PRESS_MS);
     },
     /** Touch / pen: keep the composer focused (a tabindex'ed bubble would take focus and close the on-screen keyboard). */

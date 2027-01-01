@@ -151,7 +151,7 @@ describe('message actions menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Copy' })).toBeNull();
   });
 
-  it('a long touch press starts selection mode (not the menu), a short tap or a moving finger does not', async () => {
+  it('a long touch press opens the menu (not selection mode), a short tap or a moving finger does not', async () => {
     vi.useFakeTimers();
     const { container } = mount(view());
     const bubble = container.querySelector('.bubble')!;
@@ -166,8 +166,8 @@ describe('message actions menu', () => {
     expect(selection.value).toBeNull();
     fireEvent.pointerDown(bubble, { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
     act(() => void vi.advanceTimersByTime(600));
-    expect(selection.value?.items.size).toBe(1);
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(selection.value).toBeNull();
+    expect(screen.queryByRole('menu')).not.toBeNull();
   });
 
   it('offers nothing for calls, undecryptable, unsent messages and tombstones', () => {
