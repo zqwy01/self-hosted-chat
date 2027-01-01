@@ -60,7 +60,7 @@ export const noteOutsideTap = (): void => {
  * (the menu offers "Select"); a swipe to the right replies. A plain left click with a mouse does nothing.
  */
 export function useBubbleGestures(msg: MessageView, enabled: boolean) {
-  const st = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; swipe: boolean; dx: number; pt: string }>({ x: 0, y: 0, fired: false, swipe: false, dx: 0, pt: '' });
+  const st = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; swipe: boolean; moved: boolean; dx: number; pt: string }>({ x: 0, y: 0, fired: false, swipe: false, moved: false, dx: 0, pt: '' });
   const stop = () => clearTimeout(st.current.timer);
   useEffect(() => stop, []);
   const endSwipe = (el: HTMLElement, commit: boolean) => {
@@ -77,13 +77,17 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       if ((e.target as HTMLElement).closest('a')) return; // links keep the browser's own menu
       e.preventDefault();
       const el = e.currentTarget as HTMLElement;
-      const touch = st.current.pt && st.current.pt !== 'mouse';
+      const pe = e as MouseEvent & { pointerType?: string };
+      const touch = st.current.pt !== '' ? st.current.pt !== 'mouse' : (pe.pointerType === 'touch' || pe.pointerType === 'pen');
       if (touch) {
-        // Browser long-press context menu (Android). Timer may have been cancelled by pointercancel; open here too.
+        // Browser long-press contextmenu (Android). Timer may be cancelled by pointercancel; open here too.
         if (st.current.fired) return;
         stop();
         st.current.fired = true;
-        openMenu(msg, { x: e.clientX || st.current.x, y: e.clientY || st.current.y }, el, false, true);
+        const r = el.getBoundingClientRect();
+        const x = e.clientX || st.current.x || r.left + 16;
+        const y = e.clientY || st.current.y || r.bottom;
+        openMenu(msg, { x, y }, el, false, true);
         return;
       }
       const r = el.getBoundingClientRect();
@@ -104,6 +108,7 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       stop();
       st.current.fired = false;
       st.current.swipe = false;
+      st.current.moved = false;
       st.current.dx = 0;
       st.current.x = e.clientX;
       st.current.y = e.clientY;
@@ -126,7 +131,7 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
     },
     onPointerMove(e: PointerEvent) {
       const moved = Math.abs(e.clientX - st.current.x) > MOVE_PX || Math.abs(e.clientY - st.current.y) > MOVE_PX;
-      if (moved && !st.current.swipe) stop();
+      if (moved && !st.current.swipe) { st.current.moved = true; stop(); }
       if (e.pointerType === 'mouse' || !canReplyIn(msg.chatId)) return;
       const dx = e.clientX - st.current.x;
       const dy = e.clientY - st.current.y;
@@ -152,9 +157,12 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       endSwipe(e.currentTarget as HTMLElement, true);
     },
     onPointerCancel(e: PointerEvent) {
-      // Do not cancel the long-press timer: Android often fires pointercancel when it takes over for the native long-press/contextmenu.
-      // The timer (or the contextmenu fallback) will open the menu; cancelling here made long-press do nothing.
-      endSwipe(e.currentTarget as HTMLElement, false);
+      // Android often fires pointercancel when it takes over for native long-press/scroll.
+      // If finger didn't move, keep long-press timer/contextmenu path alive.
+      // If it moved (scroll), cancel timer so menu doesn't open mid-scroll.
+      const el = e.currentTarget as HTMLElement;
+      if (!(e.pointerType !== 'mouse' && !st.current.fired && !st.current.swipe && !st.current.moved)) stop();
+      endSwipe(el, false);
     },
     /** The click that follows a long press / swipe must not open a link / photo underneath. */
     onClickCapture(e: MouseEvent) {
