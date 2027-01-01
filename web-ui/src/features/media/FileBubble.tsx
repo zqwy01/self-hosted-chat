@@ -29,7 +29,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
   const vid = useRef<HTMLVideoElement>(null);
   const held = useRef<string | null>(null);
   const [vLoading, setVLoading] = useState(false);
-  const [vProg, setVProg] = useState(0);
+  const [vLoaded, setVLoaded] = useState(0);
   const [vPlaying, setVPlaying] = useState(false);
   const [vReady, setVReady] = useState(false); // source attached / controls visible
   const [vErr, setVErr] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
       if (vLoading) { // tap again cancels an in-flight decrypt
         vctl.current?.abort();
         setVLoading(false);
-        setVProg(0);
+        setVLoaded(0);
         return;
       }
       setVErr(null);
@@ -146,9 +146,9 @@ export function FileBubble({ msg }: { msg: MessageView }) {
       }
       const c = (vctl.current = new AbortController());
       setVLoading(true);
-      setVProg(0);
+      setVLoaded(0);
       try {
-        const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b, { signal: c.signal, onProgress: (n) => setVProg(n / Math.max(1, b.size)) })));
+        const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b, { signal: c.signal, onProgress: (n) => setVLoaded(n) })));
         if (held.current !== b.mediaId) {
           mediaCache.retain(b.mediaId);
           held.current = b.mediaId;
@@ -226,8 +226,8 @@ export function FileBubble({ msg }: { msg: MessageView }) {
           )}
           {vLoading && (
             <button type="button" class="vfb-loading" aria-label={t('common.cancel')} onClick={() => void play()}>
-              <Ring value={vProg} size={56} />
-              <span class="vfb-loading-pct">{Math.round(vProg * 100)}%</span>
+              <Ring value={b.size ? vLoaded / b.size : 0} size={56} />
+              <span class="vfb-loading-pct">{Math.round((b.size ? vLoaded / b.size : 0) * 100)}%</span>
             </button>
           )}
           {expired && <div class="vfb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
@@ -235,7 +235,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
         <div class="vfb-meta">
           <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
-          {vLoading && <span class="fb-note">{t('common.loading')} {Math.round(vProg * 100)}%</span>}
+          {vLoading && <span class="fb-note">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round((b.size ? vLoaded / b.size : 0) * 100)}%)</span>}
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
           {!vErr && !note && tooBigInline && <span class="fb-note">{t('media.bigKept', { h: String(ttlHours(lim)) })}</span>}
