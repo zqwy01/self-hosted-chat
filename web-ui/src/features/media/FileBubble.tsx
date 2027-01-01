@@ -194,9 +194,12 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     const vEta = vLoading ? etaText(vLoaded, b.size, Date.now() - vStarted) : '';
     const dlLoaded = st.p * b.size;
     const dlEta = st.s === 'loading' ? etaText(dlLoaded, b.size, Date.now() - stStarted) : '';
+    // Clamp the preview aspect ratio (like photos) so a tall phone recording does not make a giant bubble before download.
+    const raw = b.w && b.h && b.w > 0 && b.h > 0 ? b.w / b.h : 16 / 9;
+    const ratio = Number.isFinite(raw) ? Math.max(0.6, Math.min(1.8, raw)) : 16 / 9;
     return (
       <div class={`vfb${vPlaying ? ' playing' : ''}${expired ? ' st-expired' : ''}`}>
-        <div class="vfb-frame" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}>
+        <div class="vfb-frame" style={{ aspectRatio: String(ratio) }}>
           {poster && !vPlaying && !vReady && <img class="vfb-poster" src={poster} alt="" />}
           <video
             ref={vid}
@@ -250,8 +253,8 @@ export function FileBubble({ msg }: { msg: MessageView }) {
         <div class="vfb-meta">
           <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
-          {vLoading && <span class="fb-note">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(vPct * 100)}%){vEta ? ` · ${t('media.openEta', { left: vEta })}` : ''}</span>}
-          {st.s === 'loading' && <span class="fb-note">{t('common.loading')} {formatBytes(dlLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(st.p * 100)}%){dlEta ? ` · ${t('media.openEta', { left: dlEta })}` : ''}</span>}
+          {vLoading && <span class="fb-note fb-progress">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(vPct * 100)}%){vEta ? ` · ${t('media.openEta', { left: vEta })}` : ''}</span>}
+          {st.s === 'loading' && <span class="fb-note fb-progress">{t('common.loading')} {formatBytes(dlLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(st.p * 100)}%){dlEta ? ` · ${t('media.openEta', { left: dlEta })}` : ''}</span>}
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
           {!vErr && !note && tooBigInline && <span class="fb-note">{t('media.bigKept', { h: String(ttlHours(lim)) })}</span>}
