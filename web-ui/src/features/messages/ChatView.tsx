@@ -13,6 +13,7 @@ import { openDeleteChatDialog } from '../chats/rowMenu';
 import { ar } from '../chats/archiveStrings';
 import { isUnreachable } from '../chats/ConnBar';
 import { usePresenceText } from './usePresenceText';
+import { TypingLine } from './TypingLine';
 import { Lazy } from '../../ui/Lazy';
 import { Marquee } from '../../ui/Marquee';
 import { PresenceAvatar } from '../../ui/PresenceAvatar';
@@ -40,7 +41,7 @@ function statusLine(chat: ChatSummary, conn: string, presence = ''): string {
   if (isUnreachable()) return t('chat.unreachable'); // 2+ failed attempts in a row: say it instead of an endless "Connecting"
   if (conn === 'waiting') return t('chat.offline');
   if (conn === 'connecting') return t('chat.connecting');
-  if (chat.kind === 'group') return plural('chat.members', chat.members.filter((m) => !m.left).length);
+  if (chat.kind === 'group') return presence || plural('chat.members', chat.members.filter((m) => !m.left).length);
   return presence;
 }
 
@@ -61,7 +62,7 @@ export function ChatView({ chatId, active }: { chatId: string; active: boolean }
   }, [chatId, active]);
 
   const peer = chat && chat.kind === 'direct' && chat.state === 'active' ? chat.members.find((m) => !m.self && !m.left)?.userId : undefined;
-  const presence = usePresenceText(peer, chatId);
+  const presence = usePresenceText(peer, chatId, chat);
 
   if (!chat) return <div class="chatview" />;
   const title = chat.title ?? t('chats.untitled');
@@ -152,6 +153,7 @@ export function ChatView({ chatId, active }: { chatId: string; active: boolean }
         </div>
       ) : (
         <div class="composer-zone">
+          <TypingLine chat={chat} />
           <div class="blur-ramp" aria-hidden="true">
             <i />
             <i />

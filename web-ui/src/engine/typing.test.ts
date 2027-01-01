@@ -16,7 +16,7 @@ const waitFor = async (what: string, fn: () => unknown, ms = 5000) => {
 };
 
 /** A TypingService on a hand-made Ctx with a manual clock: expiry and the send throttle without real waiting. */
-function unit(over: { kind?: 'direct' | 'group'; show?: boolean; online?: boolean; active?: boolean } = {}) {
+function unit(over: { kind?: 'direct' | 'group'; show?: boolean; online?: boolean; active?: boolean; members?: { userId: string; deviceId: string }[] } = {}) {
   let now = 0;
   const timers: { at: number; fn: () => void; id: number }[] = [];
   let nextId = 1;
@@ -25,7 +25,7 @@ function unit(over: { kind?: 'direct' | 'group'; show?: boolean; online?: boolea
   const c = {
     chats: new Map([['c', { chatId: 'c', kind: over.kind ?? 'direct', state: 'active' }]]),
     session: { userId: 'me' },
-    activeMembers: () => [{ userId: 'me', deviceId: 'd-me' }, { userId: 'peer', deviceId: 'd-peer' }],
+    activeMembers: () => over.members ?? [{ userId: 'me', deviceId: 'd-me' }, { userId: 'peer', deviceId: 'd-peer' }],
     now: () => now,
     online: () => over.online ?? true,
     isActive: () => over.active ?? true,
@@ -78,18 +78,33 @@ describe('TypingService', () => {
     expect(svc.isTyping('c')).toBe(false);
   });
 
-  it('ignores frames from ourselves, from a non-member, in groups and while our own presence is off', () => {
+  it('ignores frames from ourselves, from a non-member, from unknown chats and while our own presence is off', () => {
     const a = unit();
     a.svc.onFrame({ chatId: 'c', userId: 'me' });
     a.svc.onFrame({ chatId: 'c', userId: 'stranger' });
     a.svc.onFrame({ chatId: 'nope', userId: 'peer' });
     expect(a.svc.isTyping('c')).toBe(false);
-    const g = unit({ kind: 'group' });
-    g.svc.onFrame({ chatId: 'c', userId: 'peer' });
-    expect(g.svc.isTyping('c')).toBe(false);
     const h = unit({ show: false });
     h.svc.onFrame({ chatId: 'c', userId: 'peer' });
     expect(h.svc.isTyping('c')).toBe(false);
+  });
+
+  it('tracks several typists in a group independently, and a message ends only the sender', () => {
+    const members = [
+      { userId: 'me', deviceId: 'd-me' },
+      { userId: 'a', deviceId: 'd-a' },
+      { userId: 'b', deviceId: 'd-b' },
+    ];
+    const { svc, advance } = unit({ kind: 'group', members });
+    svc.onFrame({ chatId: 'c', userId: 'a' });
+    svc.onFrame({ chatId: 'c', userId: 'b' });
+    expect(svc.typingUsers('c')).toEqual(['a', 'b']);
+    svc.onMessage('c', 'd-a');
+    expect(svc.typingUsers('c')).toEqual(['b']);
+    svc.onMessage('c', 'd-me');
+    expect(svc.typingUsers('c')).toEqual(['b']);
+    advance(TYPING_TTL_MS);
+    expect(svc.typingUsers('c')).toEqual([]);
   });
 
   it('is never shown while disconnected; clear() drops it', () => {
@@ -105,7 +120,7 @@ describe('TypingService', () => {
     expect(svc.isTyping('c')).toBe(false);
   });
 
-  it('sends at most one frame per gap per chat, and nothing in groups, offline, passive or with presence off', () => {
+  it('sends at most one frame per gap per chat, in direct and group chats, and nothing offline, passive or with presence off', () => {
     const { svc, sent, advance } = unit();
     svc.notify('c');
     svc.notify('c');
@@ -115,7 +130,10 @@ describe('TypingService', () => {
     advance(1);
     svc.notify('c');
     expect(sent).toHaveLength(2);
-    for (const o of [{ kind: 'group' as const }, { online: false }, { active: false }, { show: false }]) {
+    const g = unit({ kind: 'group' });
+    g.svc.notify('c');
+    expect(g.sent).toEqual([{ t: 'typing', chatId: 'c' }]);
+    for (const o of [{ online: false }, { active: false }, { show: false }]) {
       const x = unit(o);
       x.svc.notify('c');
       expect(x.sent).toEqual([]);

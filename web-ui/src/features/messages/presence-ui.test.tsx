@@ -2,24 +2,27 @@ import { act, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { presenceVersion } from '../../app/presence';
 import { connection, setEngineForTests } from '../../app/state';
-import type { Engine, PresenceInfo } from '../../engine';
+import type { ChatSummary, Engine, PresenceInfo } from '../../engine';
 import { setDict } from '../../i18n';
 import en from '../../i18n/en.json';
 import { usePresenceText } from './usePresenceText';
 
-function Line({ id, chat }: { id: string | undefined; chat?: string }) {
-  return <span data-testid="line">{usePresenceText(id, chat)}</span>;
+const group = { chatId: 'g', kind: 'group', members: [{ userId: 'me', name: 'Me', self: true }, { userId: 'a', name: 'Ann' }, { userId: 'b', name: 'Bob' }] } as unknown as ChatSummary;
+function Line({ id, chat, summary }: { id: string | undefined; chat?: string; summary?: ChatSummary }) {
+  return <span data-testid="line">{usePresenceText(id, chat, summary)}</span>;
 }
 const line = () => screen.getByTestId('line').textContent;
 
 let info: PresenceInfo | undefined;
 let typing = false;
+let typingUsers: string[] = [];
 beforeEach(() => {
   typing = false;
+  typingUsers = [];
   setDict(en, 'en');
   info = undefined;
   connection.value = 'connected';
-  setEngineForTests({ presenceOf: () => info, isTyping: () => typing } as unknown as Engine);
+  setEngineForTests({ presenceOf: () => info, isTyping: () => typing, typingUsers: () => typingUsers } as unknown as Engine);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -49,24 +52,29 @@ describe('presence line (UI store)', () => {
     expect(line()).toBe('online');
   });
 
-  it('"typing…" replaces the presence text while the peer types in this chat, and goes back afterwards', () => {
+  it('"typing…" is rendered above the composer (not in the header status line) while the peer types', () => {
     info = { online: true, lastSeenAt: null };
     render(<Line id="p" chat="c" />);
     expect(line()).toBe('online');
     typing = true;
     act(() => void presenceVersion.value++);
-    expect(line()).toBe('typing…');
-    act(() => void (connection.value = 'waiting')); // disconnected: nothing stale, not even "typing"
-    expect(line()).toBe('');
-    act(() => void (connection.value = 'connected'));
+    expect(line()).toBe('online');
     typing = false;
     act(() => void presenceVersion.value++);
     expect(line()).toBe('online');
   });
 
-  it('no peer id (groups, closed chats) -> nothing', () => {
+  it('no peer id (closed chats) -> nothing', () => {
     info = { online: true, lastSeenAt: null };
     render(<Line id={undefined} />);
+    expect(line()).toBe('');
+  });
+
+  it('group typing is not shown in the header status line (it renders above the composer instead)', () => {
+    render(<Line id={undefined} chat="g" summary={group} />);
+    expect(line()).toBe('');
+    typingUsers = ['b'];
+    act(() => void presenceVersion.value++);
     expect(line()).toBe('');
   });
 
