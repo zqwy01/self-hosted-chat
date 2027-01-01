@@ -170,6 +170,38 @@ describe('message actions menu', () => {
     expect(screen.queryByRole('menu')).not.toBeNull();
   });
 
+  it('opens the menu even when Android cancels pointer events or only sends touch/contextmenu', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = mount(view());
+      const b1 = first.container.querySelector('.bubble')!;
+      fireEvent.touchStart(b1, { touches: [{ clientX: 20, clientY: 20 }] });
+      fireEvent.pointerDown(b1, { pointerType: 'touch', button: 0, clientX: 20, clientY: 20 });
+      fireEvent.pointerCancel(b1, { pointerType: 'touch' }); // Android takes over for the native long press
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.queryByRole('menu')).not.toBeNull();
+      closeMenu(false);
+      first.unmount();
+
+      const second = mount(view());
+      const b2 = second.container.querySelector('.bubble')!;
+      fireEvent.contextMenu(b2, { clientX: 20, clientY: 20 }); // native long-press contextmenu with no pointer events
+      expect(screen.queryByRole('menu')).not.toBeNull();
+      closeMenu(false);
+      second.unmount();
+
+      const third = mount(view());
+      const b3 = third.container.querySelector('.bubble')!;
+      fireEvent.touchStart(b3, { touches: [{ clientX: 20, clientY: 20 }] });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.queryByRole('menu')).not.toBeNull();
+      closeMenu(false);
+      third.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers nothing for calls, undecryptable, unsent messages and tombstones', () => {
     for (const m of [view({ kind: 'call' }), view({ state: 'failed' }), view({ seq: null, key: 'pending:x', outgoing: true }), view({ deleted: true, body: null, kind: 'unknown' })]) {
       const { container, unmount } = mount(m);

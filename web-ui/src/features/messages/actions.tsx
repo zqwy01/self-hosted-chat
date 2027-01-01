@@ -10,7 +10,6 @@ import { onLock } from '../../app/lockCleanup';
 import { DELETABLE, type MessageView } from '../../engine';
 import { canReplyIn, startReply } from './reply';
 
-
 /** Own or received text / photo / file / voice message that is stored (has a seq) and not already deleted. Calls, system rows, tombstones: no actions. */
 export const canAct = (m: MessageView): boolean => m.seq !== null && m.state === 'ok' && !m.deleted && DELETABLE.has(m.kind);
 
@@ -42,7 +41,8 @@ export function closeMenu(restoreFocus: boolean): void {
   if (restoreFocus) m.opener?.focus({ preventScroll: true });
 }
 
-const LONG_PRESS_MS = 500;
+/** Shorter than Android's native long-press (~500 ms) so our timer wins before the browser takes over. */
+const LONG_PRESS_MS = 420;
 const MOVE_PX = 10;
 const SWIPE_START_PX = 14;
 const SWIPE_DONE_PX = 64;
@@ -55,14 +55,39 @@ export const noteOutsideTap = (): void => {
   outsideAt = performance.now();
 };
 
+interface GestureState {
+  timer?: ReturnType<typeof setTimeout>;
+  el?: HTMLElement;
+  x: number;
+  y: number;
+  fired: boolean;
+  swipe: boolean;
+  moved: boolean;
+  dx: number;
+  pt: string;
+  touchAt: number;
+}
+
 /**
  * Props for the bubble element: single tap (touch, pen), a long touch press, right-click, or Menu key / Enter / Space on the focused bubble open the menu
  * (the menu offers "Select"); a swipe to the right replies. A plain left click with a mouse does nothing.
  */
 export function useBubbleGestures(msg: MessageView, enabled: boolean) {
-  const st = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; swipe: boolean; moved: boolean; dx: number; pt: string }>({ x: 0, y: 0, fired: false, swipe: false, moved: false, dx: 0, pt: '' });
+  const st = useRef<GestureState>({ x: 0, y: 0, fired: false, swipe: false, moved: false, dx: 0, pt: '', touchAt: -1e9 });
   const stop = () => clearTimeout(st.current.timer);
   useEffect(() => stop, []);
+  const arm = (el: HTMLElement, x: number, y: number) => {
+    stop();
+    st.current.el = el;
+    st.current.x = x;
+    st.current.y = y;
+    st.current.timer = setTimeout(() => {
+      if (st.current.fired) return;
+      st.current.fired = true;
+      navigator.vibrate?.(12);
+      if (el.isConnected) openMenu(msg, { x: st.current.x, y: st.current.y }, el, false, true);
+    }, LONG_PRESS_MS);
+  };
   const endSwipe = (el: HTMLElement, commit: boolean) => {
     if (!st.current.swipe) return;
     st.current.swipe = false;
@@ -71,6 +96,14 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
     el.closest('.msg')?.classList.remove('swiping');
     if (commit && st.current.dx * 0.6 >= SWIPE_DONE_PX * 0.9 && canReplyIn(msg.chatId)) startReply(msg);
   };
+  const openTouchMenu = (el: HTMLElement, x: number, y: number) => {
+    if (st.current.fired) return;
+    stop();
+    st.current.fired = true;
+    const r = el.getBoundingClientRect();
+    openMenu(msg, { x: x || st.current.x || r.left + 16, y: y || st.current.y || r.bottom }, el, false, true);
+  };
+  const isRecentTouch = () => st.current.pt !== '' && st.current.pt !== 'mouse' && performance.now() - st.current.touchAt < 2000;
   if (!enabled) return {};
   return {
     onContextMenu(e: MouseEvent) {
@@ -78,16 +111,10 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       e.preventDefault();
       const el = e.currentTarget as HTMLElement;
       const pe = e as MouseEvent & { pointerType?: string };
-      const touch = st.current.pt !== '' ? st.current.pt !== 'mouse' : (pe.pointerType === 'touch' || pe.pointerType === 'pen');
+      const touch = pe.pointerType === 'touch' || pe.pointerType === 'pen' || isRecentTouch();
       if (touch) {
-        // Browser long-press contextmenu (Android). Timer may be cancelled by pointercancel; open here too.
-        if (st.current.fired) return;
-        stop();
-        st.current.fired = true;
-        const r = el.getBoundingClientRect();
-        const x = e.clientX || st.current.x || r.left + 16;
-        const y = e.clientY || st.current.y || r.bottom;
-        openMenu(msg, { x, y }, el, false, true);
+        // Android's own long-press contextmenu: open our menu here even if pointer events were cancelled or never delivered.
+        openTouchMenu(el, e.clientX, e.clientY);
         return;
       }
       const r = el.getBoundingClientRect();
@@ -104,34 +131,55 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
     },
     onPointerDown(e: PointerEvent) {
       st.current.pt = e.pointerType;
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') st.current.touchAt = performance.now();
       if (e.pointerType === 'mouse' || e.button !== 0) return;
       stop();
       st.current.fired = false;
       st.current.swipe = false;
       st.current.moved = false;
       st.current.dx = 0;
-      st.current.x = e.clientX;
-      st.current.y = e.clientY;
-      const el = e.currentTarget as HTMLElement;
-      st.current.timer = setTimeout(() => {
-        if (st.current.fired) return;
-        st.current.fired = true;
-        navigator.vibrate?.(12);
-        if (el.isConnected) openMenu(msg, { x: st.current.x, y: st.current.y }, el, false, true);
-      }, LONG_PRESS_MS);
+      arm(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+    },
+    /** Touch events as a fallback: some Android browsers/WebViews cancel or skip pointer events on long press. */
+    onTouchStart(e: TouchEvent) {
+      const t = e.touches[0];
+      if (!t) return;
+      st.current.pt = 'touch';
+      st.current.touchAt = performance.now();
+      if (st.current.fired) return;
+      arm(e.currentTarget as HTMLElement, t.clientX, t.clientY);
+    },
+    onTouchMove(e: TouchEvent) {
+      const t = e.touches[0];
+      if (!t) return;
+      if (Math.abs(t.clientX - st.current.x) > MOVE_PX || Math.abs(t.clientY - st.current.y) > MOVE_PX) {
+        st.current.moved = true;
+        stop();
+      }
+    },
+    onTouchEnd() {
+      // A short tap leaves the timer to be handled by onClick; if the long press already fired, keep `fired` to swallow the following click.
+      if (!st.current.fired) stop();
+    },
+    onTouchCancel() {
+      // Android may cancel touch events when the native long-press/contextmenu takes over; don't kill the menu before it opens.
+      if (st.current.moved || st.current.fired) stop();
     },
     /** Touch / pen: keep the composer focused (a tabindex'ed bubble would take focus and close the on-screen keyboard). */
     onMouseDown(e: MouseEvent) {
       if (st.current.pt && st.current.pt !== 'mouse') e.preventDefault();
     },
-    /** Android long-press on text can emit selectstart instead of contextmenu; prevent native text selection and open our menu. */
+    /** Android long-press on text can emit selectstart instead of contextmenu; prevent native text selection. */
     onSelectStart(e: Event) {
-      if (!st.current.pt || st.current.pt === 'mouse') return;
+      if (!isRecentTouch()) return;
       e.preventDefault();
     },
     onPointerMove(e: PointerEvent) {
       const moved = Math.abs(e.clientX - st.current.x) > MOVE_PX || Math.abs(e.clientY - st.current.y) > MOVE_PX;
-      if (moved && !st.current.swipe) { st.current.moved = true; stop(); }
+      if (moved && !st.current.swipe) {
+        st.current.moved = true;
+        stop();
+      }
       if (e.pointerType === 'mouse' || !canReplyIn(msg.chatId)) return;
       const dx = e.clientX - st.current.x;
       const dy = e.clientY - st.current.y;
@@ -158,11 +206,9 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
     },
     onPointerCancel(e: PointerEvent) {
       // Android often fires pointercancel when it takes over for native long-press/scroll.
-      // If finger didn't move, keep long-press timer/contextmenu path alive.
-      // If it moved (scroll), cancel timer so menu doesn't open mid-scroll.
-      const el = e.currentTarget as HTMLElement;
+      // If finger didn't move, keep the long-press timer (or contextmenu fallback) alive.
       if (!(e.pointerType !== 'mouse' && !st.current.fired && !st.current.swipe && !st.current.moved)) stop();
-      endSwipe(el, false);
+      endSwipe(e.currentTarget as HTMLElement, false);
     },
     /** The click that follows a long press / swipe must not open a link / photo underneath. */
     onClickCapture(e: MouseEvent) {
