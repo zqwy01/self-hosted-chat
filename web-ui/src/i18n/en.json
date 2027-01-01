@@ -211,6 +211,7 @@
   "media.bigKept": "Large file: kept on the server for {h} h only",
   "media.bigExpired": "No longer on the server (large files are kept {h} h)",
   "media.bigNotice": "Large file. It stays on the server for {h} hours and is then deleted. Limits: {max} per file, {daily} per day ({left} left today).",
+  "media.openEta": "about {left} left",
   "media.tooBig": "Over the limit of {max} per file. This file can't be sent.",
   "media.errDaily": "The daily limit for large files is used up. Try again later.",
   "media.errBusy": "Too many large files are uploading at once.",

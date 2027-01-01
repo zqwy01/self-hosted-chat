@@ -20,16 +20,24 @@ const STREAM_FROM = 64 * 1024 * 1024;
 /** Videos up to this size can be decrypted for inline playback (kept in memory as a blob URL).
  * Kept at STREAM_FROM so we never force-download a video that would be loaded into memory anyway. */
 const MAX_INLINE_VIDEO = STREAM_FROM;
+/** Rough remaining time from bytes already decrypted and elapsed wall-clock time. */
+function etaText(loaded: number, total: number, elapsedMs: number): string {
+  if (loaded <= 0 || loaded >= total || elapsedMs < 400) return '';
+  const sec = Math.ceil((total - loaded) / (loaded / (elapsedMs / 1000)));
+  return Number.isFinite(sec) && sec > 0 ? formatDuration(sec) : '';
+}
 
 export function FileBubble({ msg }: { msg: MessageView }) {
   const b = msg.body as FileBody | null;
   const [st, setSt] = useState<St>({ s: 'idle', p: 0 });
+  const [stStarted, setStStarted] = useState(0);
   const ctl = useRef<AbortController | null>(null);
   const vctl = useRef<AbortController | null>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const held = useRef<string | null>(null);
   const [vLoading, setVLoading] = useState(false);
   const [vLoaded, setVLoaded] = useState(0);
+  const [vStarted, setVStarted] = useState(0);
   const [vPlaying, setVPlaying] = useState(false);
   const [vReady, setVReady] = useState(false); // source attached / controls visible
   const [vErr, setVErr] = useState<string | null>(null);
@@ -72,6 +80,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     const stream = b.size >= STREAM_FROM;
     let sink: Awaited<ReturnType<typeof openSaveSink>> | null = null;
     setSt({ s: 'loading', p: 0 });
+    setStStarted(Date.now());
     try {
       // the save target is opened FIRST: the file picker / download start needs the tap's user gesture
       if (stream) sink = await openSaveSink(name, b.size);
@@ -116,15 +125,15 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     const inline = !expired && !tooBigInline && canPlay;
     const play = async () => {
       const v = vid.current;
-      if (!v || vLoading || !inline) return;
-      if (!v.paused) {
-        v.pause();
-        return;
-      }
+      if (!v || !inline) return;
       if (vLoading) { // tap again cancels an in-flight decrypt
         vctl.current?.abort();
         setVLoading(false);
         setVLoaded(0);
+        return;
+      }
+      if (!v.paused) {
+        v.pause();
         return;
       }
       setVErr(null);
@@ -147,6 +156,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
       const c = (vctl.current = new AbortController());
       setVLoading(true);
       setVLoaded(0);
+      setVStarted(Date.now());
       try {
         const url = await mediaCache.load(b.mediaId, () => limited(() => fetchMediaBlob(b, { signal: c.signal, onProgress: (n) => setVLoaded(n) })));
         if (held.current !== b.mediaId) {
@@ -184,6 +194,10 @@ export function FileBubble({ msg }: { msg: MessageView }) {
     };
     const poster = b.thumb ? `data:image/jpeg;base64,${b.thumb}` : undefined;
     const dur = typeof b.duration === 'number' && b.duration > 0 ? formatDuration(b.duration) : '';
+    const vPct = b.size ? Math.min(1, vLoaded / b.size) : 0;
+    const vEta = vLoading ? etaText(vLoaded, b.size, Date.now() - vStarted) : '';
+    const dlLoaded = st.p * b.size;
+    const dlEta = st.s === 'loading' ? etaText(dlLoaded, b.size, Date.now() - stStarted) : '';
     return (
       <div class={`vfb${vPlaying ? ' playing' : ''}${expired ? ' st-expired' : ''}`}>
         <div class="vfb-frame" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}` } : undefined}>
@@ -226,8 +240,8 @@ export function FileBubble({ msg }: { msg: MessageView }) {
           )}
           {vLoading && (
             <button type="button" class="vfb-loading" aria-label={t('common.cancel')} onClick={() => void play()}>
-              <Ring value={b.size ? vLoaded / b.size : 0} size={56} />
-              <span class="vfb-loading-pct">{Math.round((b.size ? vLoaded / b.size : 0) * 100)}%</span>
+              <Ring value={vPct} size={56} />
+              <span class="vfb-loading-pct">{Math.round(vPct * 100)}%</span>
             </button>
           )}
           {expired && <div class="vfb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
@@ -235,7 +249,8 @@ export function FileBubble({ msg }: { msg: MessageView }) {
         <div class="vfb-meta">
           <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
-          {vLoading && <span class="fb-note">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round((b.size ? vLoaded / b.size : 0) * 100)}%)</span>}
+          {vLoading && <span class="fb-note">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(vPct * 100)}%){vEta ? ` · ${t('media.openEta', { left: vEta })}` : ''}</span>}
+          {st.s === 'loading' && <span class="fb-note">{t('common.loading')} {formatBytes(dlLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(st.p * 100)}%){dlEta ? ` · ${t('media.openEta', { left: dlEta })}` : ''}</span>}
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
           {!vErr && !note && tooBigInline && <span class="fb-note">{t('media.bigKept', { h: String(ttlHours(lim)) })}</span>}
