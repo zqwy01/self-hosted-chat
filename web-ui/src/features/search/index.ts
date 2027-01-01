@@ -2,8 +2,9 @@
 import { effect } from '@preact/signals';
 import { boot, engine, tabState } from '../../app/state';
 import { deleteIdbIndex } from '../../search/storage';
-import { headerActions, listHeaderExtras } from '../../ui/extensions';
+import { composerPlugins, headerActions, listHeaderExtras } from '../../ui/extensions';
 import { ChatSearchButton } from './ChatSearch';
+import { tagPlugin } from './TagSuggest';
 import { GlobalSearchField } from './GlobalSearch';
 import { getService, serviceIfLoaded } from './state';
 import { setSearchStarter } from './wake';
@@ -12,6 +13,7 @@ import './search.css';
 
 listHeaderExtras.register('search', 10, GlobalSearchField);
 headerActions.register('search', 50, ChatSearchButton);
+composerPlugins.register('tags', 20, tagPlugin);
 
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let idleHandle: number | undefined;

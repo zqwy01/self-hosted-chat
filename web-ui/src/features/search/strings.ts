@@ -22,6 +22,8 @@ const en: D = {
   empty: 'Type to search',
   you: 'You',
   quota: 'Storage is full: older messages are not searchable yet',
+  tagOpen: 'Find messages with {tag}',
+  tagSuggestions: 'Tag suggestions',
 };
 const ru: D = {
   placeholder: 'Поиск',
@@ -43,6 +45,8 @@ const ru: D = {
   empty: 'Введите запрос',
   you: 'Вы',
   quota: 'Память заполнена: старые сообщения пока не доступны для поиска',
+  tagOpen: 'Найти сообщения с {tag}',
+  tagSuggestions: 'Подсказки тегов',
 };
 const uk: D = {
   placeholder: 'Пошук',
@@ -64,6 +68,8 @@ const uk: D = {
   empty: 'Введіть запит',
   you: 'Ви',
   quota: 'Пам’ять заповнена: старі повідомлення поки недоступні для пошуку',
+  tagOpen: 'Знайти повідомлення з {tag}',
+  tagSuggestions: 'Підказки тегів',
 };
 const dicts: Record<string, D> = { en, ru, uk };
 

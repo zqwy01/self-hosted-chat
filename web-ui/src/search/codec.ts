@@ -86,7 +86,7 @@ export interface DecodedChunk {
   entries: ChunkEntry[];
 }
 
-export const CHUNK_VERSION = 1;
+export const CHUNK_VERSION = 2;
 
 function sharedPrefix(a: Uint8Array, b: Uint8Array): number {
   const n = Math.min(a.length, b.length);

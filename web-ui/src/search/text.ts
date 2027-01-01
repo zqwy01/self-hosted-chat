@@ -1,7 +1,7 @@
 /** Plaintext-side helpers (main thread only): what to index from a message, phrase verification, snippets and highlights. */
 import { fuzzyOk, withinOne } from './editdistance';
 import type { ParsedQuery } from './query';
-import { isCjkTerm, tokenize } from './tokenizer';
+import { TAG_PREFIX, isCjkTerm, tokenize } from './tokenizer';
 
 /** The searchable text of a message body (text, photo caption, file name); null = nothing to index. */
 export function textOfBody(body: unknown): string | null {
@@ -40,7 +40,11 @@ export function makeMatcher(q: ParsedQuery, fuzzy: boolean): Matcher {
   return (term) => {
     if (exact.has(term)) return true;
     for (const p of prefixes) if (term.startsWith(p)) return true;
-    for (const t of typo) if (withinOne(term, t.term) || (t.prefix && term.length > t.term.length && withinOne(term.slice(0, t.term.length), t.term))) return true;
+    for (const t of typo) {
+      // never fuzzy-match across the tag/plain namespace boundary (the \u0001 prefix is one edit away from no prefix)
+      if (term.startsWith(TAG_PREFIX) !== t.term.startsWith(TAG_PREFIX)) continue;
+      if (withinOne(term, t.term) || (t.prefix && term.length > t.term.length && withinOne(term.slice(0, t.term.length), t.term))) return true;
+    }
     return false;
   };
 }

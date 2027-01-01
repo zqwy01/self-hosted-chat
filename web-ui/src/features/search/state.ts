@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ParsedQuery } from '../../search/query';
 import type { SearchService } from '../../search/service';
+import { wakeSearch } from './wake';
 
 /** Global search state (chat-list column). */
 export const query = signal('');
@@ -23,6 +24,12 @@ export interface Jump {
   n: number;
 }
 export const jump = signal<Jump | null>(null);
+
+/** Tap on a `#tag` in a message: wakes the index and opens the in-chat search at all messages carrying that tag. */
+export const openTagSearch = (chatId: string, tag: string): void => {
+  wakeSearch();
+  jump.value = { chatId, seq: 0, query: `#${tag}`, n: 0 };
+};
 
 let svc: SearchService | null = null;
 let loading: Promise<SearchService> | null = null;

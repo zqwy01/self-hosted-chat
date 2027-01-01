@@ -31,6 +31,11 @@ const RE_JOINER = /^(?:‍|️|︎|\p{Emoji_Modifier})$/u;
 
 export const MAX_TOKEN_LEN = 40;
 export const MAX_TOKENS_PER_DOC = 600;
+/** Namespace marker for `#tag` terms; never produced by folding normal text, so tag lookups cannot collide with words. */
+export const TAG_PREFIX = '\u0001';
+/** A hashtag starts with `#` followed by a letter/digit (or `_`), then letters/digits/`_` (apostrophes and combining marks allowed inside). */
+const RE_TAG_START = /[\p{L}\p{N}_]/u;
+const RE_TAG_BODY = /[\p{L}\p{N}_]/u;
 
 /** Folds ONE code point (given as a string) to its index form; may return '' (a combining mark) or several chars. */
 export function foldChar(ch: string): string {
@@ -109,6 +114,38 @@ export function tokenize(text: string, max = MAX_TOKENS_PER_DOC): Token[] {
     const len = cp > 0xffff ? 2 : 1;
     const next = i + len;
     const c = classify(cp);
+    const prevCp = i === 0 ? 0 : text.codePointAt(i - (cp > 0xffff ? 2 : 1))!;
+    // `#` is a hashtag only after a real separator: not inside a word (`foo#bar`) or in a URL/path (`.../#frag`, `?a=1#x`).
+    const tagAllowed = i === 0 || (classify(prevCp).k === 0 && !/[/?&=.:@#_\\]/u.test(String.fromCodePoint(prevCp)));
+    if (tagAllowed && cp === 0x23 && next < n) {
+      // `#tag` after a separator: index the tag under its own namespace (start includes `#` for highlighting), instead of treating `#` as a plain separator.
+      const cp1 = text.codePointAt(next)!;
+      const s1 = text.slice(next, next + (cp1 > 0xffff ? 2 : 1));
+      if (RE_TAG_START.test(s1)) {
+        flushWord();
+        if (cjk.length) flushCjk();
+        let j = next;
+        let body = '';
+        while (j < n) {
+          const cp2 = text.codePointAt(j)!;
+          const len2 = cp2 > 0xffff ? 2 : 1;
+          const s2 = text.slice(j, j + len2);
+          const k2 = classify(cp2).k;
+          if (RE_TAG_BODY.test(s2)) body += foldChar(s2);
+          else if (k2 === 2) {
+            // combining mark glued to the tag
+          } else if (k2 === 3 && j + len2 < n && classify(text.codePointAt(j + len2)!).k === 1) {
+            // apostrophe inside a tag: skipped
+          } else break;
+          j += len2;
+        }
+        if (body && body.length <= MAX_TOKEN_LEN) {
+          out.push({ term: TAG_PREFIX + body, start: i, end: j });
+          i = j;
+          continue;
+        }
+      }
+    }
     if (c.k === 5) {
       flushWord();
       cjk.push({ ch: c.f, start: i, end: next });

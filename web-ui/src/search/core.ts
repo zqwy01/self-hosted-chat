@@ -87,7 +87,8 @@ interface SegMeta {
   bytes: number;
 }
 interface State {
-  v: 1;
+  /** 2: `#tag` terms live in their own namespace; older indexes are rebuilt by the handler. */
+  v: 2;
   nextChat: number;
   chats: Record<string, number>;
   /** chatNo -> flat [a0,b0,a1,b1...] sorted, disjoint, non-adjacent inclusive ranges of seen seqs. */
@@ -281,7 +282,7 @@ export class IndexCore {
   }
 
   private static emptyState(): State {
-    return { v: 1, nextChat: 1, chats: {}, ranges: {}, segs: [], nextSeg: 1, docs: 0, totalLen: 0, tomb: [], ts: {}, gen: 0 };
+    return { v: 2, nextChat: 1, chats: {}, ranges: {}, segs: [], nextSeg: 1, docs: 0, totalLen: 0, tomb: [], ts: {}, gen: 0 };
   }
 
   // ---- lifecycle ---------------------------------------------------------------------------------------
@@ -1185,7 +1186,7 @@ function defaultYield(): Promise<void> {
 function isState(s: unknown): s is State {
   const x = s as State | null;
   return (
-    !!x && typeof x === 'object' && x.v === 1 && typeof x.nextChat === 'number' && typeof x.nextSeg === 'number' && typeof x.docs === 'number' && typeof x.totalLen === 'number' &&
+    !!x && typeof x === 'object' && x.v === 2 && typeof x.nextChat === 'number' && typeof x.nextSeg === 'number' && typeof x.docs === 'number' && typeof x.totalLen === 'number' &&
     typeof x.gen === 'number' && !!x.chats && typeof x.chats === 'object' && !!x.ranges && typeof x.ranges === 'object' && !!x.ts && typeof x.ts === 'object' && Array.isArray(x.segs) && Array.isArray(x.tomb) &&
     x.segs.every((g) => g && typeof g.id === 'number' && Array.isArray(g.first))
   );

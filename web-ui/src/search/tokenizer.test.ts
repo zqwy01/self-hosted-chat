@@ -78,6 +78,28 @@ describe('query parsing', () => {
   });
 });
 
+describe('hashtags', () => {
+  it('indexes #tags in their own namespace with original offsets', () => {
+    const s = 'Привет #Круто, #Ёлка и просто круто!';
+    const toks = tokenize(s);
+    const tags = toks.filter((t) => t.term.startsWith('\u0001'));
+    expect(tags.map((t) => t.term)).toEqual(['\u0001круто', '\u0001елка']);
+    expect(tags.map((t) => s.slice(t.start, t.end))).toEqual(['#Круто', '#Ёлка']);
+    expect(toks.filter((t) => !t.term.startsWith('\u0001')).map((t) => t.term)).toEqual(['привет', 'и', 'просто', 'круто']);
+  });
+  it('parses #tag queries as tags only, with prefix on the last token', () => {
+    expect(parseQuery('#Круто').terms).toEqual([{ term: '\u0001круто', prefix: true }]);
+    expect(parseQuery('#круто ').terms).toEqual([{ term: '\u0001круто', prefix: false }]);
+    expect(parseQuery('круто #тег').terms).toEqual([{ term: 'круто', prefix: false }, { term: '\u0001тег', prefix: true }]);
+  });
+  it('# inside a word or URL fragment is not a tag', () => {
+    const s = 'foo#bar https://example.com/#frag ?a=1#x';
+    expect(terms(s)).not.toContain('\u0001bar');
+    expect(terms(s)).not.toContain('\u0001frag');
+    expect(terms(s)).not.toContain('\u0001x');
+  });
+});
+
 describe('edit distance 1', () => {
   it('substitution, insertion, deletion, transposition', () => {
     expect(withinOne('hello', 'hallo')).toBe(true);

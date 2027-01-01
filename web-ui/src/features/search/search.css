@@ -143,6 +143,19 @@
   border-radius: 3px;
   padding-inline: 1px;
 }
+.msg-tag {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  cursor: pointer;
+}
+.msg-tag:hover,
+.msg-tag:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .sr-sr {
   position: absolute;
   inline-size: 1px;

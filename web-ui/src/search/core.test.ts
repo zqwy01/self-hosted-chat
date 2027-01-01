@@ -56,6 +56,22 @@ describe('IndexCore search semantics', () => {
     expect(seqs(await core.search(q('好')))).toEqual(['b:4']);
   });
 
+  it('#tags are searched in their own namespace (tag != plain word)', async () => {
+    const { core } = await makeCore(opts);
+    await core.addDocs([
+      doc('a', 1, 'сегодня круто без тега'),
+      doc('a', 2, 'вечер #Круто! #отдых'),
+      doc('a', 3, '#крутой день'),
+    ]);
+    // `#круто` matches only tagged messages (exact a:2, fuzzy a:3); plain `круто` matches only untagged a:1
+    expect(seqs(await core.search(q('#круто ')))).toEqual(['a:2', 'a:3']);
+    expect(seqs(await core.search(q('круто ')))).toEqual(['a:1']);
+    expect(seqs(await core.search(q('#крут')))).toEqual(expect.arrayContaining(['a:2', 'a:3']));
+    expect(seqs(await core.search(q('#отдых')))).toEqual(['a:2']);
+    // a plain word must not fuzzy-match a #tag (only the \u0001 prefix would be one edit away)
+    expect(seqs(await core.search(q('отдых ')))).toEqual([]);
+  });
+
   it('chat filter', async () => {
     const { core } = await corpus();
     expect(seqs(await core.search(q('morning '), { chatId: 'a' }))).toEqual(['a:1']);

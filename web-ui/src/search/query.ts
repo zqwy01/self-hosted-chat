@@ -1,5 +1,5 @@
 /** Query parsing: words, "quoted phrases", prefix on the last word, CJK bigram queries. */
-import { isCjkTerm, tokenize } from './tokenizer';
+import { TAG_PREFIX, isCjkTerm, tokenize } from './tokenizer';
 
 export interface QueryTerm {
   /** Folded term. */
@@ -67,7 +67,8 @@ export function parseQuery(raw: string): ParsedQuery {
     }
     toks.forEach((term, i) => {
       const last = p === parts.length - 1 && i === toks.length - 1 && !trailingSpace && !endsInOpenQuote;
-      terms.push({ term, prefix: last && [...term].length >= MIN_PREFIX && !isCjkTerm(term) });
+      const body = term.startsWith(TAG_PREFIX) ? term.slice(TAG_PREFIX.length) : term;
+      terms.push({ term, prefix: last && [...body].length >= MIN_PREFIX && !isCjkTerm(term) });
     });
   }
   // de-duplicate identical terms (keep the prefix flag if any)
