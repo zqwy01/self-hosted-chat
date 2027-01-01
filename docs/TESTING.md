@@ -92,6 +92,7 @@ The offline behaviour is the part most likely to break and is covered at three l
 
 | Test | Observation |
 |---|---|
+| `src/features/composer/emoji.test.tsx` "shows a Recent row first when there is history, and renders groups progressively" | 2 of 3 full `npx vitest run` invocations on a busy machine (default worker count) hit the 3 s `waitFor` while progressive 60 ms-per-group rendering lagged behind CPU contention (`expected 913 to be greater than 938`); passed in isolation (20/20) and in a full run with `--maxWorkers=2` (271 files / 3063 tests green). Cause: wall-clock pacing of the progressive-render test under parallel jsdom load, not a product defect; not weakened or skipped. |
 | `sh deploy/test-coturn.sh` check "own address still denied with TURN_ALLOW_SELF_IP" | failed once on a first run, passed on re-run; pre-existing, unrelated to ADR-006 |
 | `calls.spec.ts` "a tampered signalling blob never connects" | flaked 2 of about 12 runs under machine load (once no call dialog for the caller within 15 s, once a `toHaveText` timeout); passed 4/4 repeats and in later full runs |
 | `unread-open.spec.ts` "opens at the first unread message, then at the bottom once read" | `expect(divTop).toBeLessThan(vh / 2)` failed 1 of 18 runs at HEAD v1.6.0 and 1 of 36 on the batch-6 tree (`--repeat-each --workers=3/4`, chromium); same assertion, so pre-existing (not the date pill / list changes); cause not found |

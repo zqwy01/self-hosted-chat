@@ -595,8 +595,9 @@ func validCallID(id string) bool {
 // typingGap is the minimum gap between typing frames handled per socket; faster ones are dropped silently (no strike).
 const typingGap = time.Second
 
-// doTyping relays "this user is typing in a direct chat" to the peer. Ephemeral and metadata-only (no content): never stored,
-// never answered (no error, so nothing leaks about the peer), never a Web Push. Allowed only when both sides show presence
+// doTyping relays "this user is typing in a chat" to the allowed audience (direct peer or group members).
+// Ephemeral and metadata-only (no content): never stored, never answered (no error, so nothing leaks about the audience),
+// never a Web Push. Allowed only when both the sender and the recipient show presence
 // (docs/decisions/ADR-004-typing.md); everything else is dropped silently.
 func (c *conn) doTyping(ctx context.Context, f inFrame) {
 	now := time.Now()
@@ -608,13 +609,16 @@ func (c *conn) doTyping(ctx context.Context, f inFrame) {
 		return
 	}
 	c.typedAt = now
-	peer, ok, err := c.h.o.Store.TypingPeer(ctx, c.p.UserID, chatID)
-	if err != nil || !ok {
+	ids, err := c.h.o.Store.TypingAudience(ctx, c.p.UserID, chatID)
+	if err != nil || len(ids) == 0 {
 		return
 	}
-	c.h.o.Hub.SendLive(peer, enc(struct {
+	frame := enc(struct {
 		T      string `json:"t"`
 		ChatID string `json:"chatId"`
 		UserID string `json:"userId"`
-	}{"typing", chatID, c.p.UserID}))
+	}{"typing", chatID, c.p.UserID})
+	for _, id := range ids {
+		c.h.o.Hub.SendLive(id, frame)
+	}
 }

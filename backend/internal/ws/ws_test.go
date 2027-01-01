@@ -636,13 +636,13 @@ func TestCallRelayDirectChatsOnly(t *testing.T) {
 	b.silent(200 * time.Millisecond)
 }
 
-func TestTypingRelayedToDirectPeerOnlyAndDroppedSilently(t *testing.T) {
+func TestTypingRelayedToDirectPeerAndGroupMembersAndDroppedSilently(t *testing.T) {
 	e := newEnv(t, ws.Options{})
 	chat, us := chatOf(t, e, "direct", 2)
-	gchat, gus := group(t, e, 2)
+	gchat, gus := group(t, e, 3)
 	a, b := e.dial(us[0]), e.dial(us[1])
-	ga, gb := e.dial(gus[0]), e.dial(gus[1])
-	for _, x := range []*client{a, b, ga, gb} {
+	ga, gb, gc := e.dial(gus[0]), e.dial(gus[1]), e.dial(gus[2])
+	for _, x := range []*client{a, b, ga, gb, gc} {
 		x.hello()
 		x.expect("chat_state")
 	}
@@ -655,10 +655,16 @@ func TestTypingRelayedToDirectPeerOnlyAndDroppedSilently(t *testing.T) {
 	// faster than 1 per second: dropped without a strike or an error
 	a.write(map[string]any{"t": "typing", "chatId": chat})
 	b.silent(300 * time.Millisecond)
-	// groups never relay, and a chat the sender is not in is silently ignored
+	// in a group all other active members receive the frame, the sender does not
 	ga.write(map[string]any{"t": "typing", "chatId": gchat})
-	gb.silent(200 * time.Millisecond)
-	ga.silent(100 * time.Millisecond)
+	for _, x := range []*client{gb, gc} {
+		m := x.expect("typing")
+		if m["chatId"] != gchat || m["userId"] != gus[0].UserID {
+			t.Fatalf("%v", m)
+		}
+	}
+	ga.silent(200 * time.Millisecond)
+	// a chat the sender is not in is silently ignored
 	gb.write(map[string]any{"t": "typing", "chatId": chat})
 	a.silent(200 * time.Millisecond)
 	b.silent(100 * time.Millisecond)
@@ -671,11 +677,13 @@ func TestTypingRelayedToDirectPeerOnlyAndDroppedSilently(t *testing.T) {
 func TestTypingNeedsPresenceOnBothSides(t *testing.T) {
 	e := newEnv(t, ws.Options{})
 	chat, us := chatOf(t, e, "direct", 2)
+	gchat, gus := group(t, e, 2)
 	a, b := e.dial(us[0]), e.dial(us[1])
-	a.hello()
-	b.hello()
-	a.expect("chat_state")
-	b.expect("chat_state")
+	ga, gb := e.dial(gus[0]), e.dial(gus[1])
+	for _, x := range []*client{a, b, ga, gb} {
+		x.hello()
+		x.expect("chat_state")
+	}
 	if _, err := e.st.SetShowPresence(bg, us[1].UserID, false); err != nil { // the receiver hides: the sender must not signal either
 		t.Fatal(err)
 	}
@@ -690,6 +698,22 @@ func TestTypingNeedsPresenceOnBothSides(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond) // past the per-socket typing gap
 	a.write(map[string]any{"t": "typing", "chatId": chat})
 	b.silent(300 * time.Millisecond)
+	// same reciprocal rule for group typing: a hidden recipient gets nothing
+	if _, err := e.st.SetShowPresence(bg, gus[1].UserID, false); err != nil {
+		t.Fatal(err)
+	}
+	ga.write(map[string]any{"t": "typing", "chatId": gchat})
+	gb.silent(300 * time.Millisecond)
+	ga.silent(100 * time.Millisecond)
+	if _, err := e.st.SetShowPresence(bg, gus[1].UserID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.SetShowPresence(bg, gus[0].UserID, false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	ga.write(map[string]any{"t": "typing", "chatId": gchat})
+	gb.silent(300 * time.Millisecond)
 }
 
 func TestFramesBeforeHelloRejected(t *testing.T) {

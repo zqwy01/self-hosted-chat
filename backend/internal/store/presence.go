@@ -102,20 +102,28 @@ func (s *Store) PresenceViewers(ctx context.Context, subjectID string) (viewers 
 	return viewers, subjectShows, lastSeen, rows.Err()
 }
 
-// TypingPeer returns the other member of the DIRECT chat chatID when userID may send a typing signal there: both are active
-// members, both accounts are enabled and BOTH have show_presence = true (same pair rule as presence; groups never qualify).
-// ok is false otherwise.
-func (s *Store) TypingPeer(ctx context.Context, userID, chatID string) (peer string, ok bool, err error) {
-	err = s.Pool.QueryRow(ctx, `SELECT p.user_id
+// TypingAudience returns the active members of chatID (direct or group) who may receive a typing signal from userID:
+// the sender and every recipient must be active, enabled and have show_presence = true; the sender is excluded.
+// In a direct chat that is the single peer; in a group it is all other active members who show presence (ADR-004).
+func (s *Store) TypingAudience(ctx context.Context, userID, chatID string) ([]string, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT p.user_id
 		FROM chats c
 		JOIN chat_members me ON me.chat_id=c.id AND me.user_id=$1 AND me.left_at IS NULL
+		JOIN users mu ON mu.id=me.user_id AND mu.disabled_at IS NULL AND mu.show_presence
 		JOIN chat_members p ON p.chat_id=c.id AND p.user_id<>me.user_id AND p.left_at IS NULL
 		JOIN users pu ON pu.id=p.user_id AND pu.disabled_at IS NULL AND pu.show_presence
-		JOIN users mu ON mu.id=me.user_id AND mu.disabled_at IS NULL AND mu.show_presence
-		WHERE c.id=$2 AND c.kind='direct'
-		LIMIT 1`, userID, chatID).Scan(&peer)
-	if isNoRows(err) {
-		return "", false, nil
+		WHERE c.id=$2 AND c.kind IN ('direct','group')`, userID, chatID)
+	if err != nil {
+		return nil, err
 	}
-	return peer, err == nil, err
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, err
+		}
+		ids = append(ids, u)
+	}
+	return ids, rows.Err()
 }

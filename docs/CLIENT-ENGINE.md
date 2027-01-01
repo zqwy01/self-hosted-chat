@@ -95,7 +95,7 @@ Lock and the UI layer: lock clears UI-layer plaintext (decrypted media, previews
 | `accountGone` | `{reason: 'missing'\|'disabled'\|null}` | the server refuses this device for good: show the recovery screen (`null` = fine again) |
 | `rotation` | `{chatId, reason, skId}` | diagnostics |
 | `call` | `{fromUser, fromDevice, callId, blob}` | S7 signalling (opaque) |
-| `typing` | `{chatId}` | the typing state of a direct chat changed (peer frame, 6 s expiry, a message, a disconnect); re-read with `isTyping(chatId)` |
+| `typing` | `{chatId}` | the typing state of a direct chat or group changed (peer frame, 6 s expiry, a message, a disconnect); re-read with `isTyping(chatId)` / `typingUsers(chatId)` |
 | `presence` | `{userIds}` | presence of direct-chat peers changed, or the connection dropped (`presenceOf` then answers `undefined`); re-read with `presenceOf(userId)` |
 | `error` | `{code, message, chatId?, ref?}` | non-fatal; never contains secrets |
 | `profile` | `{userIds}` | a profile photo changed: a contact's (also reflected in `chats`) or the own one (`userIds` contains our userId; re-read `getProfile()`) |
@@ -351,7 +351,7 @@ The picture is processed in `features/profile/avatarImage.ts` (lazy chunk with t
 | Method | Semantics |
 |---|---|
 | `presenceOf(userId)` -> `{online, lastSeenAt (ms, minute precision) \| null}` \| `undefined` | In-memory, never stored. `undefined` = show nothing: peer hides it, never connected, we hide ours, or this client is not connected right now (nothing stale-looking is shown while offline or passive). Event `presence`. |
-| `notifyTyping(chatId)` / `isTyping(chatId)` | ADR-004. `notifyTyping` is called on every input: throttled to 1 frame per 3 s per chat, a no-op for groups, offline, passive tab or when we hide presence. `isTyping` is true for 6 s after the peer's last frame; false while disconnected. In memory only. |
+| `notifyTyping(chatId)` / `isTyping(chatId)` / `typingUsers(chatId)` | ADR-004. `notifyTyping` is called on every input: throttled to 1 frame per 3 s per chat, a no-op offline, passive tab or when we hide presence. `isTyping` / `typingUsers` are true/non-empty for 6 s after the last peer frame; empty while disconnected. In memory only. |
 | `getPresence()` | `GET /api/presence`, replaces the map (also done on every connect, and shortly after the set of direct-chat peers changes). Empty when we hide ours. |
 | `getShowPresence()` / `setShowPresence(bool)` | Own setting (`GET /api/me` / `PUT /api/me/presence`). Off: map cleared, frames ignored; on: reloaded. |
 | `createInvite(chatId, expiresInSec = 30 d)` | Unchanged API; now also keeps the link, sealed, in the `secrets` table under `link:<idHex>` (same session sealing as `invite:<idHex>`). |

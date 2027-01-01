@@ -89,7 +89,7 @@ Client frames must be preceded by `hello` (otherwise `error not_ready`), except 
 | `sync_more` | `chatId, afterSeq` | next page |
 | `send_dm` | `toDevice, chatId, payload` | stored until acked; both ends must be active members of `chatId`; max 1000 pending per recipient (`queue_full`); no success frame (errors only) |
 | `call_seen` | `callId(1-64 of [A-Za-z0-9_.:-])` | transport ack of a received `call` frame; cancels the 2 s wake-up-push timer for that call of this user; never answered, malformed input ignored silently |
-| `typing` | `chatId` | ephemeral "I am typing" relay to the peer of a DIRECT chat (ADR-004); never stored, never answered: not a member / a group / either side hides presence / bad id = dropped silently; at most 1 per second per socket (faster ones are dropped, no strike) |
+| `typing` | `chatId` | ephemeral "I am typing" relay to the direct peer or to active group members who show presence (ADR-004); never stored, never answered: not a member / sender or recipient hides presence / bad id = dropped silently; at most 1 per second per socket (faster ones are dropped, no strike) |
 | `call` | `toUser, callId(<=64), blob` | ephemeral relay, never stored; sender and `toUser` must share an active chat (`forbidden`); offline peer = silently dropped (no presence leak) |
 | `ping` | | -> `pong` |
 
@@ -106,7 +106,7 @@ Client frames must be preceded by `hello` (otherwise `error not_ready`), except 
 | `member` | `chatId, op:"join"\|"leave"\|"removed"\|"promoted"\|"demoted", userId, deviceBundle?, joinProof?, invitedBy?` |
 | `call` | `fromUser, fromDevice, callId, blob` |
 | `presence` | `userId, online, lastSeenAt\|null` (see Presence above) |
-| `typing` | `chatId, userId` (ADR-004): the direct-chat peer is typing; ephemeral, only to live connections of a peer for whom both sides show presence |
+| `typing` | `chatId, userId` (ADR-004): a direct peer or group member is typing; ephemeral, only to live connections of recipients for whom both the sender and the recipient show presence |
 | `error` | `code, ref?` : `bad_frame, bad_request, not_ready, unknown_frame, not_member, conflict, too_large, invalid_cursor, queue_full, forbidden, rate_limited, internal` |
 | `pong` | |
 

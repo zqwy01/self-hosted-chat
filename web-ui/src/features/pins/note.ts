@@ -22,5 +22,6 @@ export function noteTarget(v: MessageView | null | undefined): NoteTarget {
     const text = clip((v.body as { text?: unknown } | null)?.text && typeof (v.body as { text: unknown }).text === 'string' ? (v.body as { text: string }).text : '');
     return text ? { k: 'text', text } : { k: 'none' };
   }
+  if (v.kind === 'sticker' || v.kind === 'gif') return { k: 'photo' };
   return v.kind === 'photo' || v.kind === 'file' || v.kind === 'voice' ? { k: v.kind } : { k: 'none' };
 }

@@ -33,6 +33,8 @@ export function previewOf(c: ChatSummary): string {
   if (lm.kind === 'gphoto') return t(lm.outgoing ? 'msg.gphotoMine' : 'msg.gphoto');
   if (lm.kind === 'xfer') return t('msg.xfer', { name: lm.preview });
   if (lm.kind === 'photo') return lm.preview || t('msg.photo');
+  if (lm.kind === 'sticker') return t('msg.sticker');
+  if (lm.kind === 'gif') return t('msg.gif');
   if (lm.kind === 'voice') return `\u{1F3A4} ${t('msg.voice')}${lm.preview ? ` ${lm.preview}` : ''}`;
   if (lm.kind === 'todo' || lm.kind === 'poll' || lm.kind === 'article' || lm.kind === 'vnote') return `${t(`msg.${lm.kind}`)}${lm.preview ? `: ${lm.preview}` : ''}`;
   return lm.preview;
@@ -48,6 +50,8 @@ export function previewParts(c: ChatSummary): { label: string; text: string } {
   if (lm.kind === 'photo') return { label: t('msg.photo'), text: lm.preview };
   if (lm.kind === 'file') return { label: ms('file'), text: lm.preview };
   if (lm.kind === 'voice') return { label: t('msg.voice'), text: lm.preview };
+  if (lm.kind === 'sticker') return { label: t('msg.sticker'), text: '' };
+  if (lm.kind === 'gif') return { label: t('msg.gif'), text: '' };
   if (lm.kind === 'todo' || lm.kind === 'poll' || lm.kind === 'article' || lm.kind === 'vnote') return { label: t(`msg.${lm.kind}`), text: lm.preview };
   return { label: '', text: previewOf(c) };
 }
