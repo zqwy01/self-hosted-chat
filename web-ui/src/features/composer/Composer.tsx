@@ -264,9 +264,10 @@ export function Composer({ chatId, initialDraft, onSent, focusOnOpen = false }: 
             onInput={onInput}
             onKeyDown={onKeyDown}
             onFocus={() => {
-              // Android keyboard can cover the composer until the visual viewport settles; bring it back into view.
+              // Some browsers overlay the keyboard instead of resizing the viewport: keep nudging the field into view.
+              // Do NOT call scrollTo(0,0) here — it cancels scrollIntoView and pushes the composer back under the keyboard.
               const el = ta.current;
-              const show = () => { el?.scrollIntoView({ block: 'end', inline: 'nearest' }); if (window.scrollY !== 0) window.scrollTo(0, 0); };
+              const show = () => el?.scrollIntoView({ block: 'end', inline: 'nearest' });
               show();
               setTimeout(show, 60);
               setTimeout(show, 180);
