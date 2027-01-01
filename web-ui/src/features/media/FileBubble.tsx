@@ -248,13 +248,17 @@ export function FileBubble({ msg }: { msg: MessageView }) {
               <span class="vfb-loading-pct">{Math.round(vPct * 100)}%</span>
             </button>
           )}
+          {(vLoading || st.s === 'loading') && (
+            <div class="vfb-progress">
+              {t('common.loading')} {formatBytes(vLoading ? vLoaded : dlLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round((vLoading ? vPct : st.p) * 100)}%)
+              {(vLoading ? vEta : dlEta) ? ` · ${t('media.openEta', { left: vLoading ? vEta : dlEta })}` : ''}
+            </div>
+          )}
           {expired && <div class="vfb-expired">{t('media.bigExpired', { h: String(ttlHours(lim)) })}</div>}
         </div>
         <div class="vfb-meta">
           <span class="fb-name" title={name}><bdi>{name}</bdi></span>
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
-          {vLoading && <span class="fb-note fb-progress">{t('common.loading')} {formatBytes(vLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(vPct * 100)}%){vEta ? ` · ${t('media.openEta', { left: vEta })}` : ''}</span>}
-          {st.s === 'loading' && <span class="fb-note fb-progress">{t('common.loading')} {formatBytes(dlLoaded, currentLang())} / {formatBytes(b.size, currentLang())} ({Math.round(st.p * 100)}%){dlEta ? ` · ${t('media.openEta', { left: dlEta })}` : ''}</span>}
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
           {!vErr && !note && tooBigInline && <span class="fb-note">{t('media.bigKept', { h: String(ttlHours(lim)) })}</span>}
