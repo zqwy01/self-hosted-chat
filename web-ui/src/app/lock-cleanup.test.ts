@@ -112,6 +112,7 @@ describe('Lock now leaves nothing decrypted in the UI layer', () => {
   it('a download that finishes after the lock does not put its blob back', async () => {
     let finish!: (b: Blob) => void;
     const pending = mediaCache.load('late', () => new Promise<Blob>((r) => (finish = r)));
+    await new Promise((r) => setTimeout(r, 0)); // let the persistent-cache lookup start the download
     listener('session', { state: 'locked' });
     finish(new Blob(['z']));
     await expect(pending).rejects.toMatchObject({ code: 'canceled' });

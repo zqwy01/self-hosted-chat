@@ -1,9 +1,11 @@
 /**
  * Bounded LRU of decrypted media as object URLs. Eviction revokes the URL. Entries that are retained (mounted <img>/<audio>) are
  * skipped while the cache is only slightly over budget; a hard cap of 2x still evicts them (the element keeps its already decoded image).
- * Loads are deduplicated per id. Only decrypted blobs live here, in memory; nothing is persisted.
+ * Loads are deduplicated per id. Decrypted blobs are also cached best-effort in IndexedDB (blobStore) so a video
+ * opened once does not have to be downloaded again after a reload; lock, erase and message deletion clear both.
  */
 import { onLock } from '../app/lockCleanup';
+import { clearBlobs, deleteBlob, getBlob, putBlob } from './blobStore';
 import { MediaError } from './errors';
 
 export interface CacheEnv {
@@ -67,15 +69,19 @@ export class MediaCache {
   }
   /** Stores a blob (e.g. the sender's own processed photo) and returns its URL. */
   put(id: string, blob: Blob): string {
+    return this.insert(id, blob, true);
+  }
+  private insert(id: string, blob: Blob, persist: boolean): string {
     const old = this.m.get(id);
     if (old) return this.get(id)!;
     const url = this.env.makeUrl(blob);
     this.m.set(id, { url, blob, bytes: blob.size, refs: 0 });
     this.bytes += blob.size;
     this.evict(id);
+    if (persist) void putBlob(id, blob);
     return url;
   }
-  /** Cached URL, or runs `loader` once for concurrent callers. */
+  /** Cached URL (memory, then IndexedDB), or runs `loader` once for concurrent callers and persists the result. */
   load(id: string, loader: () => Promise<Blob>): Promise<string> {
     if (this.purged.has(id)) return Promise.reject(new MediaError('canceled'));
     const hit = this.get(id);
@@ -83,24 +89,30 @@ export class MediaCache {
     let p = this.inflight.get(id);
     if (!p) {
       const epoch = this.epoch;
-      p = loader()
-        .then((b) => {
-          if (epoch !== this.epoch || this.purged.has(id)) throw new MediaError('canceled'); // locked / deleted while downloading
-          return this.put(id, b);
-        })
-        .finally(() => {
-          if (this.inflight.get(id) === p) this.inflight.delete(id);
-        });
+      p = (async () => {
+        const saved = await getBlob(id);
+        if (epoch !== this.epoch || this.purged.has(id)) throw new MediaError('canceled');
+        const b = saved ?? (await loader());
+        if (epoch !== this.epoch || this.purged.has(id)) throw new MediaError('canceled'); // locked / deleted while downloading
+        if (!saved) await putBlob(id, b);
+        return this.insert(id, b, false);
+      })().finally(() => {
+        if (this.inflight.get(id) === p) this.inflight.delete(id);
+      });
       this.inflight.set(id, p);
     }
     return p;
   }
-  delete(id: string): void {
+  private deleteMemory(id: string): void {
     const e = this.m.get(id);
     if (!e) return;
     this.env.revoke(e.url);
     this.bytes -= e.bytes;
     this.m.delete(id);
+  }
+  delete(id: string): void {
+    this.deleteMemory(id);
+    void deleteBlob(id);
   }
   /** The media of a deleted message: drop it now and refuse (or discard) any download of it. Bounded: the oldest ids are forgotten. */
   purge(id: string): void {
@@ -115,7 +127,8 @@ export class MediaCache {
   clear(): void {
     this.epoch++;
     this.inflight.clear();
-    for (const id of [...this.m.keys()]) this.delete(id);
+    for (const id of [...this.m.keys()]) this.deleteMemory(id);
+    void clearBlobs();
   }
 
   private over(factor: number): boolean {
@@ -126,7 +139,7 @@ export class MediaCache {
       for (const [id, e] of this.m) {
         if (!this.over(factor)) return;
         if (id === keep || (factor === 1 && e.refs > 0)) continue;
-        this.delete(id);
+        this.deleteMemory(id); // only the object URL: the IndexedDB copy survives LRU eviction
       }
     }
   }

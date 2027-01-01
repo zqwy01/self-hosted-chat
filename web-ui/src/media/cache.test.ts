@@ -1,4 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const store = vi.hoisted(() => {
+  const m = new Map<string, Blob>();
+  return {
+    m,
+    getBlob: vi.fn(async (id: string) => m.get(id)),
+    putBlob: vi.fn(async (id: string, b: Blob) => { m.set(id, b); }),
+    deleteBlob: vi.fn(async (id: string) => { m.delete(id); }),
+    clearBlobs: vi.fn(async () => { m.clear(); }),
+  };
+});
+vi.mock('./blobStore', () => store);
 import { MediaCache } from './cache';
 import { MediaError } from './errors';
 
@@ -9,6 +20,8 @@ const mk = (o: { maxBytes?: number; maxEntries?: number } = {}) => {
   return { c, revoked };
 };
 const blob = (n: number) => new Blob([new Uint8Array(n)]);
+
+beforeEach(() => store.m.clear());
 
 describe('decrypted media LRU', () => {
   it('evicts the least recently used by bytes and revokes its URL', () => {
@@ -76,6 +89,7 @@ describe('deleted or locked while downloading', () => {
     const c = new MediaCache({ maxBytes: 100, maxEntries: 10, env: { makeUrl: () => (made.push('u'), 'blob:x'), revoke: () => undefined } });
     let finish!: (b: Blob) => void;
     const p = c.load('m1', () => new Promise<Blob>((r) => (finish = r)));
+    await new Promise((r) => setTimeout(r, 0)); // let the persistent-cache lookup start the download
     c.purge('m1'); // delete-for-everyone arrives while the bytes are on their way
     finish(blob(5));
     await expect(p).rejects.toBeInstanceOf(MediaError);
@@ -100,6 +114,7 @@ describe('deleted or locked while downloading', () => {
     c.put('a', blob(5));
     let finish!: (b: Blob) => void;
     const p = c.load('b', () => new Promise<Blob>((r) => (finish = r)));
+    await new Promise((r) => setTimeout(r, 0)); // let the persistent-cache lookup start the download
     c.clear();
     finish(blob(5));
     await expect(p).rejects.toMatchObject({ code: 'canceled' });
@@ -107,5 +122,35 @@ describe('deleted or locked while downloading', () => {
     expect(revoked).toEqual(['blob:1']);
     // media loaded after the lock/unlock cycle works normally
     await expect(c.load('b', async () => blob(5))).resolves.toBe('blob:2');
+  });
+});
+
+describe('persistent media cache', () => {
+  it('reuses a previously opened video after a reload without re-downloading it', async () => {
+    store.m.clear();
+    const { c } = mk();
+    let calls = 0;
+    const loader = async () => (calls++, blob(42));
+    await c.load('v1', loader);
+    expect(calls).toBe(1);
+    expect(store.m.has('v1')).toBe(true);
+
+    // a reload creates a fresh in-memory cache
+    const fresh = mk().c;
+    await expect(fresh.load('v1', loader)).resolves.toMatch(/^blob:/);
+    expect(fresh.getBlob('v1')?.size).toBe(42);
+    expect(calls).toBe(1);
+  });
+  it('purge and clear also drop the persistent copy, while memory LRU eviction keeps it', async () => {
+    store.m.clear();
+    const { c } = mk({ maxBytes: 10 });
+    await c.load('v1', async () => blob(9));
+    c.put('v2', blob(9)); // v1 evicted from memory only
+    expect(c.has('v1')).toBe(false);
+    expect(store.m.has('v1')).toBe(true);
+    c.purge('v1');
+    expect(store.m.has('v1')).toBe(false);
+    c.clear();
+    expect(store.m.size).toBe(0);
   });
 });
