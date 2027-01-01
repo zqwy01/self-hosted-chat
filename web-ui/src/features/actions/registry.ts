@@ -11,7 +11,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentType } from 'preact';
 import { chats } from '../../app/state';
-import { IconFileDoc, IconImage, IconTransfer } from '../media/icons';
+import { IconFileDoc, IconImage, IconTransfer, IconVideo } from '../media/icons';
 import { IconArticle, IconChecklist, IconPoll } from './icons';
 import { pickFiles } from './pickers';
 
@@ -66,6 +66,16 @@ const builtin = (): Action[] => [
     icon: IconImage,
     labelKey: 'media.photo',
     run: () => pickFiles('photo'),
+  },
+  {
+    id: 'video',
+    cmd: 'video',
+    order: 15,
+    tone: 'purple',
+    icon: IconVideo,
+    labelKey: 'media.video',
+    descKey: 'cmd.video.desc',
+    run: () => pickFiles('video'),
   },
   {
     id: 'file',

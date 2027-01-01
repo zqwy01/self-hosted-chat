@@ -865,6 +865,61 @@
 .pv-note.err {
   color: #ff8a80;
 }
+.pv-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pv-opt {
+  flex: 1 1 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-block-size: 44px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+}
+.pv-opt.sel {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pv-opt:disabled {
+  opacity: 0.5;
+}
+.pv-opt small {
+  font-size: 11px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.pv-prog-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pv-prog {
+  flex: 1;
+  block-size: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+}
+.pv-prog i {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: inline-size 0.2s linear;
+}
 .chip-err {
   max-inline-size: 200px;
   font-size: 12px;

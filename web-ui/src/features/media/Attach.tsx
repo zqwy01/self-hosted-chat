@@ -4,6 +4,7 @@ import { t } from '../../i18n';
 import { sendViews, type SendView } from '../../media/sendstate';
 import { loadXfer } from '../transfer/loader';
 import { ttlHours, uploadErrorKey } from '../../media/limits';
+import { isVideoFile } from '../../media/video';
 import { Ring, IconAttach, IconFileDoc, IconImage, IconMic, IconRetry } from './icons';
 import { IconClose } from '../../ui/Icons';
 import { usePresence } from '../../ui/motion';
@@ -41,7 +42,7 @@ export function Attach({ chatId }: { chatId: string; hasText: boolean }) {
       })
       .catch(() => toast(t('xfer.offline')));
   };
-  const launch = (files: File[], mode: 'photo' | 'file') => {
+  const launch = (files: File[], mode: 'photo' | 'file' | 'video') => {
     if (!files.length) return;
     void import('./Preview').then((m) => m.openPreview({ chatId, files, mode }));
   };
@@ -55,6 +56,7 @@ export function Attach({ chatId }: { chatId: string; hasText: boolean }) {
   useEffect(
     () => () => {
       setPicker('photo', null);
+      setPicker('video', null);
       setPicker('file', null);
       setPicker('xfer', null);
     },
@@ -127,7 +129,9 @@ export function Attach({ chatId }: { chatId: string; hasText: boolean }) {
       if (!all.length) return;
       e.preventDefault();
       const imgs = imageFiles(all);
-      launch(imgs.length === all.length ? imgs : all, imgs.length === all.length ? 'photo' : 'file');
+      if (imgs.length === all.length) launch(imgs, 'photo');
+      else if (all.every(isVideoFile)) launch(all, 'video');
+      else launch(all, 'file');
     };
     document.addEventListener('paste', paste);
     document.addEventListener('dragover', over);
@@ -197,7 +201,21 @@ export function Attach({ chatId }: { chatId: string; hasText: boolean }) {
           if (!all.length) { el.value = ''; return; }
           const imgs = all.filter((f) => (f.type || '').startsWith('image/'));
           if (imgs.length === all.length) launch(imgs, 'photo');
-          else launch(all, 'file'); // mixed selection or videos: send as files (videos need the file/video path)
+          else if (all.every(isVideoFile)) launch(all, 'video');
+          else launch(all, 'file'); // mixed selection: send as files
+          el.value = '';
+        }}
+      />
+      <input
+        ref={(el) => setPicker('video', el)}
+        type="file"
+        accept="video/*"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(e) => {
+          const el = e.currentTarget as HTMLInputElement;
+          launch(Array.from(el.files ?? []), 'video');
           el.value = '';
         }}
       />

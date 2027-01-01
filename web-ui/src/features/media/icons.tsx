@@ -28,6 +28,12 @@ export const IconImage = (p: P) => (
     <path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5" />
   </svg>
 );
+export const IconVideo = (p: P) => (
+  <svg {...base} {...p} class="icon">
+    <rect x="2.5" y="5.5" width="14" height="13" rx="2.5" />
+    <path d="M16.5 10.5l5-3v9l-5-3z" />
+  </svg>
+);
 export const IconFileDoc = (p: P) => (
   <svg {...base} {...p} class="icon">
     <path d="M6.5 3h7l4.5 4.5V19a2 2 0 01-2 2h-9.5a2 2 0 01-2-2V5a2 2 0 012-2z" />

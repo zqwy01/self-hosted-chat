@@ -12,9 +12,9 @@ afterEach(() => {
 const ids = (c = 'c1') => availableActions(c).map((a) => a.id);
 
 describe('action registry', () => {
-  it('ships Photo and File; Checklist, Poll, Article exist but stay hidden until a feature registers their run; Direct transfer needs a peer', () => {
-    expect(ids()).toEqual(['photo', 'file']);
-    expect(availableCommands('c1').map((a) => a.cmd)).toEqual(['file']);
+  it('ships Photo, Video and File; Checklist, Poll, Article exist but stay hidden until a feature registers their run; Direct transfer needs a peer', () => {
+    expect(ids()).toEqual(['photo', 'video', 'file']);
+    expect(availableCommands('c1').map((a) => a.cmd)).toEqual(['video', 'file']);
   });
 
   it('Direct transfer appears in an active 1:1 chat with WebRTC only', () => {
@@ -32,7 +32,7 @@ describe('action registry', () => {
         ...o,
       }) as never;
     chats.value = [chat({})];
-    expect(ids()).toEqual(['photo', 'file', 'transfer']);
+    expect(ids()).toEqual(['photo', 'video', 'file', 'transfer']);
     chats.value = [chat({ blockedBy: ['u2'] })];
     expect(ids()).not.toContain('transfer');
     chats.value = [chat({ kind: 'group' })];
@@ -47,7 +47,7 @@ describe('action registry', () => {
   it('a later feature completes a built-in row with a run (no edit of the registry) and the row appears in order, with its command and aliases', () => {
     const run = vi.fn();
     const off = registerAction({ id: 'todo', run });
-    expect(ids()).toEqual(['photo', 'file', 'todo']);
+    expect(ids()).toEqual(['photo', 'video', 'file', 'todo']);
     const todo = availableCommands('c1').find((a) => a.id === 'todo')!;
     expect([todo.cmd, ...(todo.aliases ?? [])]).toEqual(['todo', 'checklist']);
     todo.run!({ chatId: 'c1', args: 'x', gesture: true });
@@ -57,7 +57,7 @@ describe('action registry', () => {
       gesture: true,
     });
     off();
-    expect(ids()).toEqual(['photo', 'file']);
+    expect(ids()).toEqual(['photo', 'video', 'file']);
   });
 
   it('its own available() hides a row per chat; unregistering restores the previous row', () => {

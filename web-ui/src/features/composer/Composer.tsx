@@ -267,7 +267,7 @@ export function Composer({ chatId, initialDraft, onSent, focusOnOpen = false }: 
               // Some browsers overlay the keyboard instead of resizing the viewport: keep nudging the field into view.
               // Do NOT call scrollTo(0,0) here — it cancels scrollIntoView and pushes the composer back under the keyboard.
               const el = ta.current;
-              const show = () => el?.scrollIntoView({ block: 'end', inline: 'nearest' });
+              const show = () => el?.scrollIntoView?.({ block: 'end', inline: 'nearest' });
               show();
               setTimeout(show, 60);
               setTimeout(show, 180);

@@ -185,13 +185,14 @@ describe('slash popup', () => {
     const box = mount();
     type(box, '/');
     const opts = () => screen.getAllByRole('option');
-    expect(opts().map((o) => o.getAttribute('data-aid'))).toEqual(['file', 'todo', 'article']);
+    expect(opts().map((o) => o.getAttribute('data-aid'))).toEqual(['video', 'file', 'todo', 'article']);
     fireEvent.keyDown(box, { key: 'ArrowUp' }); // wraps to the last
+    expect(opts()[3]!.getAttribute('aria-selected')).toBe('true');
+    expect(box.getAttribute('aria-activedescendant')).toBe(opts()[3]!.id);
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
     expect(opts()[2]!.getAttribute('aria-selected')).toBe('true');
-    expect(box.getAttribute('aria-activedescendant')).toBe(opts()[2]!.id);
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
-    expect(opts()[1]!.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(run).toHaveBeenCalledTimes(1);
   });
