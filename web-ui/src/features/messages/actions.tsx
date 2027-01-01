@@ -146,7 +146,10 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       if (!t) return;
       st.current.pt = 'touch';
       st.current.touchAt = performance.now();
-      if (st.current.fired) return;
+      st.current.fired = false;
+      st.current.swipe = false;
+      st.current.moved = false;
+      st.current.dx = 0;
       arm(e.currentTarget as HTMLElement, t.clientX, t.clientY);
     },
     onTouchMove(e: TouchEvent) {
