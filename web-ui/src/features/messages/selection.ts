@@ -1,6 +1,6 @@
 /**
  * Selection mode ("select messages to delete or forward in a batch"). One chat at a time; the state holds message views (decrypted content),
- * so it is dropped on lock, on chat switch and when the selected messages disappear. See docs/UX.md "Message actions".
+ * so it is dropped on lock and on chat switch. It stays active even with 0 selected messages (until Cancel / Escape). See docs/UX.md "Message actions".
  */
 import { signal } from '@preact/signals';
 import { onLock } from '../../app/lockCleanup';
@@ -71,7 +71,7 @@ export function toggleSelect(msg: MessageView, opts: { range?: boolean; ordered?
   selection.value = put(cur, [msg], !cur.items.has(msg.clientMsgId));
 }
 
-/** Drops selected messages that are no longer in `live` (deleted, removed); leaves the mode when none is left. */
+/** Drops selected messages that are no longer in `live` (deleted, removed); the mode stays active even with 0 selected. */
 export function pruneSelection(chatId: string, live: MessageView[]): void {
   const cur = selection.peek();
   if (!cur || cur.chatId !== chatId) return;
@@ -82,5 +82,5 @@ export function pruneSelection(chatId: string, live: MessageView[]): void {
     if (m) items.set(id, m.seq !== null ? m : old);
   }
   if (items.size === cur.items.size && [...items].every(([id, m]) => cur.items.get(id) === m)) return;
-  selection.value = items.size ? { ...cur, items } : null;
+  selection.value = { ...cur, items };
 }

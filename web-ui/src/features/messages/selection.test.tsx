@@ -9,7 +9,7 @@ import { OverlayHost, initOverlays, overlays } from '../../ui/overlays';
 import { MessageList } from './MessageList';
 import { SelectionBar } from './SelectionBar';
 import { forwardMessages } from './forward';
-import { SELECT_MAX, clearSelection, isPicked, pickedList, pruneSelection, selection, startSelect, toggleSelect } from './selection';
+import { SELECT_MAX, clearSelection, isPicked, isSelecting, pickedList, pruneSelection, selection, startSelect, toggleSelect } from './selection';
 
 const msg = (seq: number, over: Partial<MessageView> = {}): MessageView =>
   ({ key: `c:${seq}`, chatId: 'c', seq, clientMsgId: `id${seq}`, senderUserId: 'u1', outgoing: false, ts: 1_700_000_000_000 + seq, kind: 'text', body: { v: 1, t: 'text', text: `m${seq}` }, state: 'ok', ...over }) as unknown as MessageView;
@@ -72,13 +72,25 @@ describe('selection state', () => {
     toggleSelect(all[3]!, { range: true, ordered: all });
     expect(pickedList().map((m) => m.seq)).toEqual([1, 2, 3, 4]);
   });
-  it('messages that disappear leave the selection; the mode ends when none is left', () => {
+  it('messages that disappear leave the selection; the mode stays with 0 selected', () => {
     startSelect(msg(1));
     toggleSelect(msg(2));
     pruneSelection('c', [msg(2), msg(3)]);
     expect(pickedList().map((m) => m.seq)).toEqual([2]);
     pruneSelection('c', [msg(2, { deleted: true })]);
-    expect(selection.value).toBeNull();
+    expect(selection.value?.chatId).toBe('c');
+    expect(selection.value?.items.size).toBe(0);
+  });
+  it('deselecting the last message keeps selection mode on with Forward/Delete disabled and Cancel available', () => {
+    startSelect(msg(1));
+    toggleSelect(msg(1));
+    expect(isSelecting('c')).toBe(true);
+    expect(pickedList()).toEqual([]);
+    const r = render(<SelectionBar chatId="c" />);
+    expect((screen.getByRole('button', { name: /Forward/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Delete/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeNull();
+    r.unmount();
   });
 });
 
