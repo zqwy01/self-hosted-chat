@@ -17,8 +17,9 @@ import { cs } from '../cards/ui/strings';
 type St = { s: 'idle' | 'loading' | 'done' | 'error' | 'expired'; p: number; err?: string };
 /** From this size a file is written to disk as it arrives instead of being collected in memory first. */
 const STREAM_FROM = 64 * 1024 * 1024;
-/** Above this a video is not decrypted into the in-memory cache: Save streams it to disk instead. */
-const MAX_INLINE_VIDEO = 24 * 1024 * 1024;
+/** Videos up to this size can be decrypted for inline playback (kept in memory as a blob URL).
+ * Kept at STREAM_FROM so we never force-download a video that would be loaded into memory anyway. */
+const MAX_INLINE_VIDEO = STREAM_FROM;
 
 export function FileBubble({ msg }: { msg: MessageView }) {
   const b = msg.body as FileBody | null;
@@ -183,6 +184,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
             ref={vid}
             class={`vfb-video${vReady ? ' on' : ''}`}
             playsInline
+            webkit-playsinline="true"
             preload="metadata"
             controls={vReady}
             poster={poster}
@@ -226,6 +228,7 @@ export function FileBubble({ msg }: { msg: MessageView }) {
           <span class="fb-size">{formatBytes(b.size, currentLang())}{dur ? ` · ${dur}` : ''}</span>
           {vErr && <span class="fb-note">{vErr === 'expired' ? t('media.bigExpired', { h: String(ttlHours(lim)) }) : t('msg.unsupported')}</span>}
           {!vErr && note && <span class="fb-note">{note}</span>}
+          {!vErr && !note && tooBigInline && <span class="fb-note">{t('media.bigKept', { h: String(ttlHours(lim)) })}</span>}
         </div>
         <div class="vfb-actions">
           <button type="button" class="btn secondary vfb-dl" onClick={() => void tap()} aria-label={t('common.download') || 'Download'}>
