@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { onLock } from '../../app/lockCleanup';
 import { DELETABLE, type MessageView } from '../../engine';
 import { canReplyIn, startReply } from './reply';
+import { startSelect } from './selection';
 
 /** Own or received text / photo / file / voice message that is stored (has a seq) and not already deleted. Calls, system rows, tombstones: no actions. */
 export const canAct = (m: MessageView): boolean => m.seq !== null && m.state === 'ok' && !m.deleted && DELETABLE.has(m.kind);
@@ -229,6 +230,86 @@ export function useBubbleGestures(msg: MessageView, enabled: boolean) {
       if (typeof getSelection === 'function' && getSelection()?.toString()) return; // the user is selecting text
       if (performance.now() - outsideAt < 400) return;
       openMenu(msg, { x: e.clientX, y: e.clientY }, e.currentTarget as HTMLElement, false, true);
+    },
+  };
+}
+
+/**
+ * Long press on the row margin (next to the bubble, outside it) starts selection mode with this message selected.
+ * Events originating inside the bubble belong to useBubbleGestures (which opens the menu), so they are ignored here.
+ */
+export function useRowSelectGesture(msg: MessageView, enabled: boolean) {
+  const st = useRef<{ timer?: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; moved: boolean; pt: string }>({ x: 0, y: 0, fired: false, moved: false, pt: '' });
+  const stop = () => clearTimeout(st.current.timer);
+  useEffect(() => stop, []);
+  if (!enabled) return {};
+  const onBubble = (e: Event) => !!(e.target as HTMLElement).closest?.('.bubble, .sel-check, a, button');
+  const arm = (x: number, y: number) => {
+    stop();
+    st.current.x = x;
+    st.current.y = y;
+    st.current.moved = false;
+    st.current.fired = false;
+    st.current.timer = setTimeout(() => {
+      if (st.current.fired) return;
+      st.current.fired = true;
+      navigator.vibrate?.(12);
+      startSelect(msg, true);
+    }, LONG_PRESS_MS);
+  };
+  return {
+    onPointerDown(e: PointerEvent) {
+      st.current.pt = e.pointerType;
+      if (e.pointerType === 'mouse' || e.button !== 0 || onBubble(e)) return;
+      arm(e.clientX, e.clientY);
+    },
+    onTouchStart(e: TouchEvent) {
+      st.current.pt = 'touch';
+      if (onBubble(e)) return;
+      const t = e.touches[0];
+      if (t) arm(t.clientX, t.clientY);
+    },
+    onTouchMove(e: TouchEvent) {
+      const t = e.touches[0];
+      if (t && (Math.abs(t.clientX - st.current.x) > MOVE_PX || Math.abs(t.clientY - st.current.y) > MOVE_PX)) {
+        st.current.moved = true;
+        stop();
+      }
+    },
+    onTouchEnd() {
+      if (!st.current.fired) stop();
+    },
+    onTouchCancel() {
+      if (st.current.moved || st.current.fired) stop();
+    },
+    onPointerMove(e: PointerEvent) {
+      if (Math.abs(e.clientX - st.current.x) > MOVE_PX || Math.abs(e.clientY - st.current.y) > MOVE_PX) {
+        st.current.moved = true;
+        stop();
+      }
+    },
+    onPointerUp() {
+      stop();
+    },
+    onPointerCancel(e: PointerEvent) {
+      // Android may cancel pointer events when its native contextmenu takes over; don't kill the timer unless the finger moved.
+      if (e.pointerType === 'mouse' || st.current.moved || st.current.fired) stop();
+    },
+    onContextMenu(e: MouseEvent) {
+      if (onBubble(e)) return;
+      const pe = e as MouseEvent & { pointerType?: string };
+      if (pe.pointerType !== 'touch' && pe.pointerType !== 'pen' && st.current.pt !== 'touch') return;
+      e.preventDefault();
+      if (st.current.fired) return;
+      stop();
+      st.current.fired = true;
+      startSelect(msg, true);
+    },
+    onClickCapture(e: MouseEvent) {
+      if (!st.current.fired) return;
+      st.current.fired = false;
+      e.preventDefault();
+      e.stopPropagation();
     },
   };
 }

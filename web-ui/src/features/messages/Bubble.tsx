@@ -9,7 +9,7 @@ import { memo } from '../../ui/memo';
 import { PinMark } from './PinMark';
 import { FwdHeader, QuoteBlock, extrasOf } from './Quote';
 import { Ticks } from './Ticks';
-import { canAct, menu, useBubbleGestures } from './actions';
+import { canAct, menu, useBubbleGestures, useRowSelectGesture } from './actions';
 import { Chips } from './Chips';
 import { closePicker, closePickerSoon, myEmoji, openPicker, picker, react, reactionSig } from './reactions';
 import { isPicked, isSelecting } from './selection';
@@ -132,6 +132,7 @@ function BubbleView({ msg, first, last, fresh, sender }: BubbleProps) {
   const act = canAct(msg);
   const selecting = isSelecting(msg.chatId); // selection mode: the row toggles (MessageList), no menu / swipe / long press
   const gestures = useBubbleGestures(msg, act && !selecting);
+  const rowGestures = useRowSelectGesture(msg, act && !selecting);
   if (msg.deleted) return <Tombstone msg={msg} first={first} last={last} />;
   const open = menu.value?.msg.key === msg.key;
   const rxOn = picker.value?.msg.clientMsgId === msg.clientMsgId;
@@ -141,7 +142,7 @@ function BubbleView({ msg, first, last, fresh, sender }: BubbleProps) {
   const ex = msg.state === 'ok' ? extrasOf(msg) : {};
   const heart = act && !selecting && !failed;
   return (
-    <div class={cls} data-state={msg.state} data-seq={msg.seq ?? ''} data-cmid={msg.clientMsgId}>
+    <div class={cls} data-state={msg.state} data-seq={msg.seq ?? ''} data-cmid={msg.clientMsgId} {...rowGestures}>
       {selecting && act && (
         <button type="button" class="sel-check" role="checkbox" aria-checked={isPicked(msg.clientMsgId)} aria-label={ms('selMessage')}>
           <IconCheck />

@@ -202,6 +202,27 @@ describe('message actions menu', () => {
     }
   });
 
+  it('a long press next to the bubble (on the row margin) starts selection mode, while a long press on the bubble text opens the menu', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = mount(view());
+      const row = container.querySelector<HTMLElement>('.msg')!;
+      const bubble = container.querySelector<HTMLElement>('.bubble')!;
+      fireEvent.pointerDown(row, { pointerType: 'touch', button: 0, clientX: 2, clientY: 10 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(selection.value?.items.size).toBe(1);
+      expect(screen.queryByRole('menu')).toBeNull();
+      act(() => clearSelection('c'));
+
+      fireEvent.pointerDown(bubble, { pointerType: 'touch', button: 0, clientX: 20, clientY: 20 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(selection.value).toBeNull();
+      expect(screen.queryByRole('menu')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers nothing for calls, undecryptable, unsent messages and tombstones', () => {
     for (const m of [view({ kind: 'call' }), view({ state: 'failed' }), view({ seq: null, key: 'pending:x', outgoing: true }), view({ deleted: true, body: null, kind: 'unknown' })]) {
       const { container, unmount } = mount(m);
